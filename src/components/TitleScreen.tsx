@@ -19,23 +19,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     <div className="screen-shell title-screen">
       <div className="title-hero">
         <div className="title-badge-row">
-          <span className="px-tag tag-gold">HD-2D NEO-PIXEL SOCCER MANAGER</span>
+          <span className="px-tag tag-gold">HD-2D NEO-PIXEL 3v3 STREETBALL MANAGER</span>
           {championshipsWon > 0 && (
-            <span className="px-tag tag-emerald">🏆 累計奪冠：{championshipsWon} 次</span>
+            <span className="px-tag tag-emerald">🏆 制霸冠軍：{championshipsWon} 次</span>
           )}
         </div>
         <h1 className="hero-title">
-          <span className="hero-title-cn">熱血像素監督：絕殺盃</span>
-          <span className="hero-title-en">PIXEL ELEVEN: OVERDRIVE</span>
+          <span className="hero-title-cn">熱血街球監督：絕殺 3v3</span>
+          <span className="hero-title-en">STREET HOOPS 3v3: OVERDRIVE</span>
         </h1>
         <p className="hero-subtitle">
-          告別繁瑣報表！用華麗像素必殺、動態運鏡重播、關鍵子彈時間與 Roguelike 球星選秀，四戰直闖星夜總決賽。
+          半場 3v3 搶 21 分零冷場對決！實體擋拆、腳踝終結晃倒、空中接力炸框、ON FIRE 燃燒火焰與 Roguelike 街頭爭霸盃。
         </p>
       </div>
 
       <div className="club-grid">
         {STARTER_CLUBS.map((club) => {
-          const ace = club.starters[6] ?? club.starters[4];
+          const ace = club.starters[1] ?? club.starters[0];
           const aceSkill = SKILL_META[ace.skill];
           const tac = TACTIC_META[club.tactic];
 
@@ -65,7 +65,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <div className="club-ace-box">
                 <PortraitCanvas player={ace} kit={club.kit} size={60} />
                 <div className="club-ace-meta">
-                  <div className="ace-label">隊內王牌・{ace.nickname}</div>
+                  <div className="ace-label">當家王牌・{ace.nickname}</div>
                   <div className="ace-name">{ace.name}</div>
                   <span
                     className="skill-pill"
@@ -77,19 +77,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
 
               <div className="club-tags">
-                <span className="mini-chip">陣型 {club.formation}</span>
+                <span className="mini-chip">3v3 半場制</span>
                 <span className="mini-chip" style={{ color: tac.color }}>
-                  風格 {tac.name}
+                  招牌 {tac.name}
                 </span>
-                <span className="mini-chip">7 先發 + 3 奇兵</span>
+                <span className="mini-chip">3 先發 + 2 奇兵</span>
               </div>
 
               <div className="club-actions">
                 <button className="px-btn px-btn-primary" onClick={() => onSelectClub(club)}>
-                  進入更衣室備戰 →
+                  進入更衣室排陣 →
                 </button>
                 <button className="px-btn px-btn-ghost" onClick={() => onQuickKickoff(club)}>
-                  ⚡ 直接開踢！
+                  🏀 直接開打！
                 </button>
               </div>
             </div>
@@ -98,9 +98,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       <div className="title-footer-hints">
-        <span>📱 完整支援手機直式單手＆橫式全螢幕觸控遊玩</span>
-        <span>⏱️ 關鍵時刻觸發慢動作 <strong>CLUTCH TIME</strong> 神指揮</span>
-        <span>🔥 集滿氣勢一鍵引爆 <strong>OVERDRIVE</strong> 全隊覺醒</span>
+        <span>📱 專為手機直式半場優化，單手也能爽打 3v3</span>
+        <span>🔥 連進觸發 <strong>ON FIRE</strong> 燃燒火球＋壓哨慢動作</span>
+        <span>⚡ 關鍵時刻 <strong>CLUTCH TIME</strong> 一鍵呼叫空接暴扣／三分雨</span>
       </div>
     </div>
   );

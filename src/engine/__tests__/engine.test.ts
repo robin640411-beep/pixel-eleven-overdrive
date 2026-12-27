@@ -1,118 +1,96 @@
 import { describe, expect, it } from 'vitest';
-import { PITCH_H, PITCH_W, SIM_DT } from '../constants';
+import { HOOP_X, HOOP_Y, isBehindThreePointArc, RIM_Z, SIM_DT } from '../constants';
 import { MatchEngine, type MatchConfig } from '../matchEngine';
-import { createNetMesh, stepBallPhysics } from '../physics';
+import { createHoopSpring, launchBallisticArc, stepBasketballPhysics } from '../physics';
 import { CUP_OPPONENTS, STARTER_CLUBS } from '../../game/data/roster';
 import type { BallState } from '../../game/types';
 
-function makeTestConfig(): MatchConfig {
-  const home = STARTER_CLUBS[0];
-  const away = CUP_OPPONENTS[0];
+function makeTestConfig(clubIdx = 0, roundIdx = 0): MatchConfig {
+  const home = STARTER_CLUBS[clubIdx];
+  const away = CUP_OPPONENTS[roundIdx];
   return {
     homeName: home.name,
     awayName: away.name,
     homeKit: home.kit,
     awayKit: away.kit,
-    homeFormation: home.formation,
-    awayFormation: away.formation,
     homeTactic: home.tactic,
     awayTactic: away.tactic,
     homeStarters: home.starters,
     homeBench: home.bench,
     awayStarters: away.starters,
-    homeRelics: ['banana_physics', 'overdrive_capacitor'],
-    stadium: away.stadium,
-    stadiumName: away.stadiumName,
+    homeRelics: roundIdx >= 2 ? ['nba_jam_fire', 'lob_city_wires'] : ['zone_capacitor'],
+    court: away.court,
+    courtName: away.courtName,
     weatherLabel: away.weatherLabel,
-    allowPenaltyShootout: true,
   };
 }
 
-describe('3D Ball Physics & Net Mesh', () => {
-  it('applies Magnus banana spin perpendicular to velocity', () => {
-    const leftNet = createNetMesh();
-    const rightNet = createNetMesh();
-    const ball: BallState = {
-      x: 300,
-      y: 270,
-      z: 10,
-      vx: 450,
-      vy: 0,
-      vz: 120,
-      spin: 2.0,
-      rotAngle: 0,
-      ownerId: null,
-      lastTouchTeam: 'home',
-      lastTouchPlayerId: 'p1',
-      activeSkill: 'crescent_curve',
-      shotPower: 0.9,
-      trail: [],
-    };
-
-    for (let i = 0; i < 20; i++) {
-      stepBallPhysics(ball, SIM_DT, false, leftNet, rightNet, true);
-    }
-
-    // Positive spin with +vx curves +y
-    expect(ball.vy).toBeGreaterThan(80);
-    expect(ball.y).toBeGreaterThan(280);
-    expect(ball.trail.length).toBeGreaterThan(5);
+describe('3v3 Half-Court 3D Ballistic Physics & Hoop Springs', () => {
+  it('accurately detects inside vs behind the 3-point arc', () => {
+    expect(isBehindThreePointArc(HOOP_X, HOOP_Y + 60)).toBe(false);
+    expect(isBehindThreePointArc(HOOP_X, HOOP_Y + 215)).toBe(true);
+    expect(isBehindThreePointArc(55, 95)).toBe(true); // corner 3!
   });
 
-  it('detects right goal scoring and triggers spring net deformation', () => {
-    const leftNet = createNetMesh();
-    const rightNet = createNetMesh();
+  it('arcs a ballistic 3-pointer cleanly through the rim and triggers net swish', () => {
+    const hoop = createHoopSpring();
     const ball: BallState = {
-      x: PITCH_W - 8,
-      y: PITCH_H / 2,
-      z: 12,
-      vx: 620,
+      x: HOOP_X,
+      y: 300,
+      z: 36,
+      vx: 0,
       vy: 0,
-      vz: 10,
-      spin: 0,
+      vz: 0,
       rotAngle: 0,
       ownerId: null,
       lastTouchTeam: 'home',
-      lastTouchPlayerId: 'cb_f1',
-      activeSkill: 'blaze_cannon',
-      shotPower: 1,
+      lastTouchPlayerId: 'ns_pg',
+      flightMode: 'shot',
+      targetPlayerId: null,
+      shotValue: 3,
+      shotWillMake: true,
+      shotShooterId: 'ns_pg',
+      activeSkill: 'stepback_three',
+      isOnFireBall: true,
+      isBuzzerShot: false,
+      dribblePhase: 0,
       trail: [],
     };
 
-    let scored: string | null = null;
-    for (let i = 0; i < 15; i++) {
-      const res = stepBallPhysics(ball, SIM_DT, false, leftNet, rightNet, scored === null);
-      if (res.scoredTeam) scored = res.scoredTeam;
+    launchBallisticArc(ball, HOOP_X, 300, 36, HOOP_X, HOOP_Y, RIM_Z, 0.85);
+
+    let made = false;
+    for (let i = 0; i < 90; i++) {
+      const res = stepBasketballPhysics(ball, SIM_DT, hoop);
+      if (res.madeBasket) {
+        made = true;
+        break;
+      }
     }
 
-    expect(scored).toBe('home');
-    expect(rightNet.velocities.some((v) => v > 0)).toBe(true);
+    expect(made).toBe(true);
+    expect(Math.abs(hoop.netVel)).toBeGreaterThan(20);
+    expect(ball.trail.length).toBeGreaterThan(5);
   });
 });
 
-describe('MatchEngine Headless Simulation & Coach Controls', () => {
-  it('runs multiple full 90-minute matches cleanly without NaN or stalls', () => {
-    let totalShots = 0;
-    let totalSkills = 0;
+describe('3v3 MatchEngine Headless Stress & Telemetry', () => {
+  it('simulates all 4 streetball courts cleanly without NaN, generating dunks, threes, blocks, and clutch plays', () => {
+    const summary: string[] = [];
+    let totalPoints = 0;
+    let totalDunks = 0;
+    let totalClutch = 0;
 
-    for (let run = 0; run < 4; run++) {
-      const engine = new MatchEngine(makeTestConfig());
+    for (let r = 0; r < CUP_OPPONENTS.length; r++) {
+      const engine = new MatchEngine(makeTestConfig(r % STARTER_CLUBS.length, r));
       engine.autoClutch = true;
       engine.setSpeed(2);
 
       let ticks = 0;
       while (engine.phase !== 'fulltime' && ticks < 14000) {
         engine.update(1 / 60);
-        if (engine.phase === 'halftime') {
-          engine.continueSecondHalf();
-        } else if (engine.phase === 'replay') {
-          engine.skipReplay();
-        } else if (engine.phase === 'pk_shootout' && engine.pk?.phase === 'choose') {
-          engine.choosePkDirection('left');
-        }
-        if (engine.homeHype >= 100 && engine.phase === 'playing') {
-          engine.triggerOverdrive();
-        }
+        if (engine.phase === 'replay') engine.skipReplay();
+        if (engine.homeHype >= 100 && engine.phase === 'playing') engine.triggerOverdrive();
         ticks++;
       }
 
@@ -124,89 +102,32 @@ describe('MatchEngine Headless Simulation & Coach Controls', () => {
         expect(Number.isNaN(p.y)).toBe(false);
       }
 
-      const result = engine.getMatchResult();
-      expect(result.winner === 'home' || result.winner === 'away').toBe(true);
-      totalShots += result.stats.homeShots + result.stats.awayShots;
-      totalSkills += result.stats.homeSkillsUsed + result.stats.awaySkillsUsed;
+      const res = engine.getMatchResult();
+      totalPoints += res.homeScore + res.awayScore;
+      totalDunks += res.stats.homeDunks + res.stats.awayDunks;
+      totalClutch += res.stats.clutchSuccesses;
+      summary.push(
+        `R${r + 1} (${CUP_OPPONENTS[r].court}): ${res.homeScore}-${res.awayScore}${res.wentOvertime ? ' (OT)' : ''} | FG ${res.stats.homeFgMade}/${res.stats.homeFgAtt} vs ${res.stats.awayFgMade}/${res.stats.awayFgAtt} | 3PT ${res.stats.home3Made}/${res.stats.away3Made} | Dunks ${res.stats.homeDunks}/${res.stats.awayDunks} | Blk ${res.stats.homeBlocks}/${res.stats.awayBlocks} | Clutch ${res.stats.clutchSuccesses}`,
+      );
     }
 
-    expect(totalShots).toBeGreaterThan(20);
-    expect(totalSkills).toBeGreaterThan(2);
+    console.log('\n[3v3 Streetball Telemetry]\n' + summary.join('\n'));
+    expect(totalPoints).toBeGreaterThan(80);
+    expect(totalDunks).toBeGreaterThanOrEqual(2);
+    expect(totalClutch).toBeGreaterThanOrEqual(4);
   });
 
-  it('activates Super-Sub buff on substitution and allows Overdrive at 100% hype', () => {
-    const engine = new MatchEngine(makeTestConfig());
+  it('supports Sixth-Man microwave substitution and ZONE Overdrive ignition', () => {
+    const engine = new MatchEngine(makeTestConfig(0, 0));
     engine.phase = 'playing';
 
-    // Bench index 0 is impact_spark super sub!
-    const outId = engine.players.find((p) => p.team === 'home' && p.data.role === 'FWD')!.data.id;
-    const subOk = engine.substitutePlayer(outId, 0);
-    expect(subOk).toBe(true);
+    const outId = engine.players.find((p) => p.team === 'home')!.data.id;
+    expect(engine.substitutePlayer(outId, 0)).toBe(true);
     expect(engine.subsUsed).toBe(1);
     expect(engine.cutIn?.active).toBe(true);
 
-    const subbedIn = engine.players.find((p) => p.data.id === 'cb_b1');
-    expect(subbedIn).toBeDefined();
-    expect(subbedIn!.subBuffTimer).toBeGreaterThan(10);
-
-    // Trigger Overdrive
     engine.homeHype = 100;
     expect(engine.triggerOverdrive()).toBe(true);
-    expect(engine.overdriveTimer).toBeGreaterThan(10); // overdrive_capacitor extends to 16s!
-  });
-
-  it('produces exciting balanced match telemetry across all 4 cup stadiums', () => {
-    const summary: string[] = [];
-    let totalGoals = 0;
-    let totalClutch = 0;
-
-    for (let roundIdx = 0; roundIdx < CUP_OPPONENTS.length; roundIdx++) {
-      const home = STARTER_CLUBS[roundIdx % STARTER_CLUBS.length];
-      const away = CUP_OPPONENTS[roundIdx];
-      const engine = new MatchEngine({
-        homeName: home.name,
-        awayName: away.name,
-        homeKit: home.kit,
-        awayKit: away.kit,
-        homeFormation: home.formation,
-        awayFormation: away.formation,
-        homeTactic: home.tactic,
-        awayTactic: away.tactic,
-        homeStarters: home.starters,
-        homeBench: home.bench,
-        awayStarters: away.starters,
-        homeRelics: roundIdx >= 2 ? ['banana_physics', 'golden_chemistry'] : [],
-        stadium: away.stadium,
-        stadiumName: away.stadiumName,
-        weatherLabel: away.weatherLabel,
-        allowPenaltyShootout: true,
-      });
-      engine.autoClutch = true;
-      engine.setSpeed(2);
-
-      let ticks = 0;
-      while (engine.phase !== 'fulltime' && ticks < 14000) {
-        engine.update(1 / 60);
-        if (engine.phase === 'halftime') engine.continueSecondHalf();
-        else if (engine.phase === 'replay') engine.skipReplay();
-        else if (engine.phase === 'pk_shootout' && engine.pk?.phase === 'choose') {
-          engine.choosePkDirection('center');
-        }
-        if (engine.homeHype >= 100 && engine.phase === 'playing') engine.triggerOverdrive();
-        ticks++;
-      }
-
-      const r = engine.getMatchResult();
-      totalGoals += r.homeScore + r.awayScore;
-      totalClutch += r.stats.clutchSuccesses;
-      summary.push(
-        `R${away.round} (${away.stadium}): ${r.homeScore}-${r.awayScore}${r.decidedByPk ? ` (PK ${r.pkHomeScore}-${r.pkAwayScore})` : ''} | shots ${r.stats.homeShots}/${r.stats.awayShots} | skills ${r.stats.homeSkillsUsed}/${r.stats.awaySkillsUsed} | clutch ${r.stats.clutchSuccesses}`,
-      );
-      expect(engine.phase).toBe('fulltime');
-    }
-
-    console.log('\n[Cup Match Telemetry]\n' + summary.join('\n'));
-    expect(totalGoals).toBeGreaterThanOrEqual(4);
-    expect(totalClutch).toBeGreaterThanOrEqual(2);
+    expect(engine.overdriveTimer).toBe(16); // zone_capacitor extends to 16s!
   });
 });

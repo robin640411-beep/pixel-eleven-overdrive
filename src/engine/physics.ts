@@ -1,284 +1,235 @@
+import type { BallState, SkillId } from '../game/types';
 import {
   BALL_RADIUS,
-  GOAL_BOTTOM,
-  GOAL_DEPTH,
-  GOAL_H,
-  GOAL_TOP,
+  COURT_H,
+  COURT_W,
   GRAVITY,
-  NET_NODES,
-  PITCH_H,
-  PITCH_W,
-  POST_RADIUS,
+  HOOP_X,
+  HOOP_Y,
+  RIM_RADIUS,
+  RIM_Z,
 } from './constants';
-import type { BallState, SkillId, TeamSide } from '../game/types';
 
-export interface NetSpringMesh {
-  offsets: number[];
-  velocities: number[];
+export interface HoopSpringState {
+  rimFlex: number;
+  rimVel: number;
+  netSwing: number;
+  netVel: number;
+  boardShake: number;
 }
 
-export function createNetMesh(): NetSpringMesh {
+export function createHoopSpring(): HoopSpringState {
   return {
-    offsets: new Array<number>(NET_NODES).fill(0),
-    velocities: new Array<number>(NET_NODES).fill(0),
+    rimFlex: 0,
+    rimVel: 0,
+    netSwing: 0,
+    netVel: 0,
+    boardShake: 0,
   };
 }
 
-export function impulseNet(mesh: NetSpringMesh, hitY: number, force: number): void {
-  const normY = Math.max(0, Math.min(1, (hitY - GOAL_TOP) / (GOAL_BOTTOM - GOAL_TOP)));
-  const centerIdx = normY * (NET_NODES - 1);
-  for (let i = 0; i < NET_NODES; i++) {
-    const dist = Math.abs(i - centerIdx);
-    const weight = Math.max(0, 1 - dist / 3.2);
-    mesh.velocities[i] += force * weight;
+export function triggerRimDunkImpulse(hoop: HoopSpringState, force = 1): void {
+  hoop.rimVel += 115 * force;
+  hoop.netVel += (Math.random() > 0.5 ? 1 : -1) * 145 * force;
+  hoop.boardShake = Math.min(1, hoop.boardShake + 0.85 * force);
+}
+
+export function triggerNetSwishImpulse(hoop: HoopSpringState, force = 1): void {
+  hoop.netVel += (Math.random() > 0.5 ? 1 : -1) * 105 * force;
+  hoop.rimVel += 22 * force;
+}
+
+export function triggerRimClangImpulse(hoop: HoopSpringState): void {
+  hoop.rimVel += 52;
+  hoop.boardShake = Math.min(1, hoop.boardShake + 0.35);
+}
+
+export function stepHoopSpring(hoop: HoopSpringState, dt: number): void {
+  // Rim spring
+  const rimAcc = -190 * hoop.rimFlex - 11 * hoop.rimVel;
+  hoop.rimVel += rimAcc * dt;
+  hoop.rimFlex += hoop.rimVel * dt;
+  hoop.rimFlex = Math.max(-14, Math.min(18, hoop.rimFlex));
+
+  // Net pendulum spring
+  const netAcc = -110 * hoop.netSwing - 5.5 * hoop.netVel;
+  hoop.netVel += netAcc * dt;
+  hoop.netSwing += hoop.netVel * dt;
+  hoop.netSwing = Math.max(-18, Math.min(18, hoop.netSwing));
+
+  if (hoop.boardShake > 0) {
+    hoop.boardShake = Math.max(0, hoop.boardShake - dt * 3.2);
   }
 }
 
-export function stepNetMesh(mesh: NetSpringMesh, dt: number): void {
-  const stiffness = 130;
-  const damping = 7.5;
-  const coupling = 45;
-  const prevOffsets = [...mesh.offsets];
-
-  for (let i = 1; i < NET_NODES - 1; i++) {
-    const spring = -stiffness * prevOffsets[i];
-    const neighbor =
-      coupling * ((prevOffsets[i - 1] - prevOffsets[i]) + (prevOffsets[i + 1] - prevOffsets[i]));
-    const damp = -damping * mesh.velocities[i];
-    mesh.velocities[i] += (spring + neighbor + damp) * dt;
-    mesh.offsets[i] += mesh.velocities[i] * dt;
-    mesh.offsets[i] = Math.max(-22, Math.min(22, mesh.offsets[i]));
-  }
-  mesh.offsets[0] = 0;
-  mesh.offsets[NET_NODES - 1] = 0;
-}
-
-export interface BallPhysicsOutcome {
-  scoredTeam: TeamSide | null;
-  postHit: { x: number; y: number; z: number } | null;
-  bounced: { x: number; y: number; intensity: number } | null;
-  outOfBounds: 'none' | 'left_line' | 'right_line' | 'top_line' | 'bottom_line';
-}
-
-export function getSkillTrailColor(skill: SkillId | null, shotPower: number): string {
+export function getSkillBallColor(skill: SkillId | null, isOnFire: boolean): string {
+  if (isOnFire) return '#ff4d2e';
   switch (skill) {
-    case 'blaze_cannon':
+    case 'meteor_dunk':
       return '#ff5526';
-    case 'crescent_curve':
-      return '#fbbf24';
-    case 'laser_thread':
+    case 'sky_alley_oop':
+      return '#f59e0b';
+    case 'stepback_three':
       return '#c084fc';
-    case 'sky_thunder':
+    case 'fadeaway_crown':
+      return '#facc15';
+    case 'nolook_dime':
       return '#38bdf8';
-    case 'phantom_slip':
+    case 'ankle_breaker':
       return '#22d3ee';
     default:
-      return shotPower > 0.65 ? '#fde047' : '#ffffff';
+      return '#fb923c';
   }
 }
 
-export function stepBallPhysics(
+export function launchBallisticArc(
+  ball: BallState,
+  fromX: number,
+  fromY: number,
+  fromZ: number,
+  toX: number,
+  toY: number,
+  toZ: number,
+  flightTime: number,
+): void {
+  const t = Math.max(0.24, flightTime);
+  ball.x = fromX;
+  ball.y = fromY;
+  ball.z = fromZ;
+  ball.vx = (toX - fromX) / t;
+  ball.vy = (toY - fromY) / t;
+  ball.vz = (toZ - fromZ + 0.5 * GRAVITY * t * t) / t;
+}
+
+export interface BallStepResult {
+  madeBasket: boolean;
+  rimMissed: boolean;
+  floorBounce: { x: number; y: number; intensity: number } | null;
+}
+
+export function stepBasketballPhysics(
   ball: BallState,
   dt: number,
-  isRain: boolean,
-  leftNet: NetSpringMesh,
-  rightNet: NetSpringMesh,
-  allowScoring: boolean,
-): BallPhysicsOutcome {
-  const outcome: BallPhysicsOutcome = {
-    scoredTeam: null,
-    postHit: null,
-    bounced: null,
-    outOfBounds: 'none',
+  hoop: HoopSpringState,
+): BallStepResult {
+  const result: BallStepResult = {
+    madeBasket: false,
+    rimMissed: false,
+    floorBounce: null,
   };
 
-  if (ball.ownerId !== null) {
-    // Fade trail while dribbled
+  if (ball.ownerId !== null && ball.flightMode === 'held') {
     if (ball.trail.length > 0) {
       ball.trail = ball.trail
         .map((pt) => ({ ...pt, alpha: pt.alpha - dt * 5 }))
         .filter((pt) => pt.alpha > 0.04);
     }
-    return outcome;
+    return result;
   }
 
-  const prevX = ball.x;
+  const prevZ = ball.z;
 
-  // Magnus curve acceleration perpendicular to horizontal velocity
-  const horizSpd = Math.hypot(ball.vx, ball.vy);
-  if (horizSpd > 24 && Math.abs(ball.spin) > 0.01) {
-    const perpX = -ball.vy / horizSpd;
-    const perpY = ball.vx / horizSpd;
-    const magnusAccel = ball.spin * horizSpd * 1.18;
-    ball.vx += perpX * magnusAccel * dt;
-    ball.vy += perpY * magnusAccel * dt;
-    ball.spin *= Math.pow(0.985, dt * 60);
-  }
-
-  // Gravity & air/turf friction
-  if (ball.z > 0 || ball.vz > 0) {
-    ball.vz -= GRAVITY * dt;
-    const airDrag = Math.pow(0.994, dt * 60);
-    ball.vx *= airDrag;
-    ball.vy *= airDrag;
-  } else {
-    const turfDrag = Math.pow(isRain ? 0.985 : 0.974, dt * 60);
-    ball.vx *= turfDrag;
-    ball.vy *= turfDrag;
-    if (Math.hypot(ball.vx, ball.vy) < 4) {
-      ball.vx = 0;
-      ball.vy = 0;
-      ball.activeSkill = null;
-      ball.shotPower = 0;
-    }
-  }
-
-  // Integrate position
+  // Integrate 3D kinematics
+  ball.vz -= GRAVITY * dt;
   ball.x += ball.vx * dt;
   ball.y += ball.vy * dt;
   ball.z += ball.vz * dt;
+  ball.rotAngle += (Math.hypot(ball.vx, ball.vy) * dt) / (BALL_RADIUS * 1.1) + dt * 4;
 
-  // Ball visual rotation
-  ball.rotAngle += (horizSpd * dt) / (BALL_RADIUS * 1.15);
-
-  // Ground bounce
-  if (ball.z <= 0) {
-    ball.z = 0;
-    if (ball.vz < -26) {
-      const impact = Math.min(1, Math.abs(ball.vz) / 260);
-      ball.vz = -ball.vz * (isRain ? 0.52 : 0.58);
-      if (isRain) {
-        // Wet turf skid!
-        ball.vx *= 1.05;
-        ball.vy *= 1.05;
-      }
-      outcome.bounced = { x: ball.x, y: ball.y, intensity: impact };
-    } else {
-      ball.vz = 0;
-    }
-  }
-
-  // Record dynamic trail for fast / skilled balls
-  if (horizSpd > 195 || ball.activeSkill !== null) {
+  // Record glowing trail during shots, alley-oops, skilled passes & on-fire plays!
+  const showTrail =
+    ball.flightMode === 'shot' ||
+    ball.flightMode === 'alley_oop' ||
+    ball.activeSkill !== null ||
+    ball.isOnFireBall;
+  if (showTrail) {
     ball.trail.push({
       x: ball.x,
       y: ball.y,
       z: ball.z,
-      color: getSkillTrailColor(ball.activeSkill, ball.shotPower),
-      size: ball.activeSkill ? 7.5 : Math.min(6, 3 + ball.shotPower * 3),
-      alpha: ball.activeSkill ? 0.95 : 0.65,
+      color: getSkillBallColor(ball.activeSkill, ball.isOnFireBall),
+      size: ball.isOnFireBall || ball.activeSkill ? 8 : 5.5,
+      alpha: ball.isOnFireBall || ball.activeSkill ? 0.95 : 0.65,
     });
-    if (ball.trail.length > 22) {
-      ball.trail.shift();
-    }
+    if (ball.trail.length > 24) ball.trail.shift();
   }
   for (let i = ball.trail.length - 1; i >= 0; i--) {
-    ball.trail[i].alpha -= dt * (ball.activeSkill ? 2.6 : 4.2);
-    if (ball.trail[i].alpha <= 0.03) {
-      ball.trail.splice(i, 1);
-    }
+    ball.trail[i].alpha -= dt * 2.8;
+    if (ball.trail[i].alpha <= 0.03) ball.trail.splice(i, 1);
   }
 
-  // Goalpost circle collisions (4 posts)
-  const posts = [
-    { x: 0, y: GOAL_TOP },
-    { x: 0, y: GOAL_BOTTOM },
-    { x: PITCH_W, y: GOAL_TOP },
-    { x: PITCH_W, y: GOAL_BOTTOM },
-  ];
-  const minPostDist = POST_RADIUS + BALL_RADIUS;
-  for (const post of posts) {
-    if (ball.z <= GOAL_H + 5) {
-      const dx = ball.x - post.x;
-      const dy = ball.y - post.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 0.001 && dist < minPostDist) {
-        const nx = dx / dist;
-        const ny = dy / dist;
-        ball.x = post.x + nx * minPostDist;
-        ball.y = post.y + ny * minPostDist;
-        const dot = ball.vx * nx + ball.vy * ny;
-        if (dot < 0) {
-          ball.vx = (ball.vx - 2 * dot * nx) * 0.82;
-          ball.vy = (ball.vy - 2 * dot * ny) * 0.82;
-          ball.activeSkill = null;
-          outcome.postHit = { x: post.x, y: post.y, z: ball.z };
-        }
-      }
+  // Rim plane crossing check during active shot!
+  if (ball.flightMode === 'shot' && prevZ >= RIM_Z && ball.z < RIM_Z && ball.vz < 0) {
+    const distHoop = Math.hypot(ball.x - HOOP_X, ball.y - HOOP_Y);
+    if (ball.shotWillMake && distHoop < RIM_RADIUS + 16) {
+      // SWISH THROUGH THE RIM!
+      ball.x = HOOP_X;
+      ball.y = HOOP_Y;
+      ball.vx *= 0.14;
+      ball.vy *= 0.14;
+      ball.vz = -145;
+      ball.flightMode = 'loose';
+      triggerNetSwishImpulse(hoop, ball.isOnFireBall || ball.shotValue === 3 ? 1.35 : 1);
+      result.madeBasket = true;
+      return result;
     }
-  }
 
-  // Crossbar collision when crossing goal line
-  const inGoalMouthY = ball.y > GOAL_TOP + 2 && ball.y < GOAL_BOTTOM - 2;
-  if (inGoalMouthY && Math.abs(ball.z - GOAL_H) < 7) {
-    const crossedLeft = prevX >= 0 && ball.x < 0;
-    const crossedRight = prevX <= PITCH_W && ball.x > PITCH_W;
-    if (crossedLeft || crossedRight) {
-      ball.vx = -ball.vx * 0.65;
-      ball.vz = Math.abs(ball.vz) * 0.55 + 95;
-      ball.x = crossedLeft ? BALL_RADIUS : PITCH_W - BALL_RADIUS;
+    if (distHoop < RIM_RADIUS + 26) {
+      // CLANG OFF THE RIM -> Pop up for an exciting rebound battle!
+      triggerRimClangImpulse(hoop);
+      const ang = Math.PI * 0.22 + Math.random() * Math.PI * 0.56; // bounce forward toward paint
+      const bounceSpd = 95 + Math.random() * 85;
+      ball.vx = Math.cos(ang) * bounceSpd * (Math.random() > 0.5 ? 1 : -1);
+      ball.vy = Math.abs(Math.sin(ang)) * bounceSpd + 35;
+      ball.vz = 175 + Math.random() * 80;
+      ball.z = RIM_Z + 2;
+      ball.flightMode = 'rebound';
       ball.activeSkill = null;
-      outcome.postHit = {
-        x: crossedLeft ? 0 : PITCH_W,
-        y: ball.y,
-        z: GOAL_H,
-      };
+      ball.isOnFireBall = false;
+      ball.isBuzzerShot = false;
+      result.rimMissed = true;
+      return result;
     }
   }
 
-  // Goal detection & Net physics!
-  if (inGoalMouthY && ball.z <= GOAL_H + 2) {
-    if (ball.x < -BALL_RADIUS) {
-      if (allowScoring) {
-        outcome.scoredTeam = 'away';
-      }
-      // Constrain inside left goal net and ripple net
-      if (ball.x < -GOAL_DEPTH + BALL_RADIUS) {
-        ball.x = -GOAL_DEPTH + BALL_RADIUS;
-        impulseNet(leftNet, ball.y, -Math.min(180, Math.abs(ball.vx) * 0.35 + 45));
-        ball.vx = Math.abs(ball.vx) * 0.22;
-        ball.vy *= 0.45;
-      }
-      return outcome;
+  // Floor bounce
+  if (ball.z <= 0) {
+    ball.z = 0;
+    if (ball.flightMode === 'pass' || ball.flightMode === 'alley_oop') {
+      ball.flightMode = 'loose';
+      ball.targetPlayerId = null;
     }
-    if (ball.x > PITCH_W + BALL_RADIUS) {
-      if (allowScoring) {
-        outcome.scoredTeam = 'home';
+    if (ball.vz < -28) {
+      const intensity = Math.min(1, Math.abs(ball.vz) / 280);
+      ball.vz = -ball.vz * 0.64;
+      ball.vx *= 0.82;
+      ball.vy *= 0.82;
+      result.floorBounce = { x: ball.x, y: ball.y, intensity };
+    } else {
+      ball.vz = 0;
+      ball.vx *= Math.pow(0.92, dt * 60);
+      ball.vy *= Math.pow(0.92, dt * 60);
+      if (ball.flightMode === 'shot') {
+        ball.flightMode = 'rebound';
       }
-      // Constrain inside right goal net and ripple net
-      if (ball.x > PITCH_W + GOAL_DEPTH - BALL_RADIUS) {
-        ball.x = PITCH_W + GOAL_DEPTH - BALL_RADIUS;
-        impulseNet(rightNet, ball.y, Math.min(180, Math.abs(ball.vx) * 0.35 + 45));
-        ball.vx = -Math.abs(ball.vx) * 0.22;
-        ball.vy *= 0.45;
-      }
-      return outcome;
     }
   }
 
-  // If already deep inside goal mouth (during celebration), clamp to net walls
-  if (!allowScoring && (ball.x < 0 || ball.x > PITCH_W)) {
-    ball.y = Math.max(GOAL_TOP + 6, Math.min(GOAL_BOTTOM - 6, ball.y));
-    ball.x = Math.max(-GOAL_DEPTH + 6, Math.min(PITCH_W + GOAL_DEPTH - 6, ball.x));
-    ball.vx *= 0.9;
-    ball.vy *= 0.9;
-    return outcome;
+  // Keep ball cleanly inside streetball cage bounds (bounce softly off fence/baseline!)
+  if (ball.x < 16) {
+    ball.x = 16;
+    ball.vx = Math.abs(ball.vx) * 0.65;
+  } else if (ball.x > COURT_W - 16) {
+    ball.x = COURT_W - 16;
+    ball.vx = -Math.abs(ball.vx) * 0.65;
+  }
+  if (ball.y < 36) {
+    ball.y = 36;
+    ball.vy = Math.abs(ball.vy) * 0.65;
+  } else if (ball.y > COURT_H - 18) {
+    ball.y = COURT_H - 18;
+    ball.vy = -Math.abs(ball.vy) * 0.65;
   }
 
-  // Sidelines & endlines outside goal mouth
-  if (ball.y < BALL_RADIUS) {
-    ball.y = BALL_RADIUS;
-    outcome.outOfBounds = 'top_line';
-  } else if (ball.y > PITCH_H - BALL_RADIUS) {
-    ball.y = PITCH_H - BALL_RADIUS;
-    outcome.outOfBounds = 'bottom_line';
-  } else if (ball.x < BALL_RADIUS && !inGoalMouthY) {
-    outcome.outOfBounds = 'left_line';
-  } else if (ball.x > PITCH_W - BALL_RADIUS && !inGoalMouthY) {
-    outcome.outOfBounds = 'right_line';
-  } else if ((ball.x < -BALL_RADIUS || ball.x > PITCH_W + BALL_RADIUS) && ball.z > GOAL_H + 2) {
-    outcome.outOfBounds = ball.x < 0 ? 'left_line' : 'right_line';
-  }
-
-  return outcome;
+  return result;
 }

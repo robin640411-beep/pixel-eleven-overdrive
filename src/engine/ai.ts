@@ -1,197 +1,242 @@
-import { FORMATIONS, TACTIC_META } from '../game/data/formations';
+import { TACTIC_META } from '../game/data/formations';
 import type {
   BallState,
-  FormationId,
-  PitchPlayerState,
+  CourtPlayerState,
   RelicId,
   SkillId,
   TacticStyle,
   TeamSide,
 } from '../game/types';
 import {
-  GOAL_BOTTOM,
-  GOAL_TOP,
-  PITCH_H,
-  PITCH_W,
+  ARC_RADIUS,
+  COURT_H,
+  COURT_W,
+  HOOP_X,
+  HOOP_Y,
+  isBehindThreePointArc,
 } from './constants';
 
-export interface AiContext {
+export interface BasketballAiContext {
   ball: BallState;
-  players: PitchPlayerState[];
-  homeFormation: FormationId;
-  awayFormation: FormationId;
+  players: CourtPlayerState[];
+  offenseTeam: TeamSide;
+  needsClearArc: boolean;
+  shotClock: number;
+  clockSec: number;
+  homeScore: number;
+  awayScore: number;
   homeTactic: TacticStyle;
   awayTactic: TacticStyle;
   homeRelics: Set<RelicId>;
   homeOverdrive: boolean;
-  minute: number;
-  isRain: boolean;
   onShoot: (
-    shooter: PitchPlayerState,
-    targetX: number,
-    targetY: number,
-    power: number,
-    loft: number,
-    spin: number,
+    shooter: CourtPlayerState,
+    isThree: boolean,
     skill: SkillId | null,
+    isFadeaway: boolean,
   ) => void;
+  onStartDunk: (dunker: CourtPlayerState, skill: SkillId | null) => void;
+  onCompleteDunk: (dunker: CourtPlayerState) => void;
   onPass: (
-    passer: PitchPlayerState,
-    receiver: PitchPlayerState,
-    leadX: number,
-    leadY: number,
-    speed: number,
-    loft: number,
-    spin: number,
+    passer: CourtPlayerState,
+    receiver: CourtPlayerState,
     skill: SkillId | null,
+    isAlleyOop: boolean,
     isGoldenLink: boolean,
   ) => void;
-  onTackle: (
-    tackler: PitchPlayerState,
-    victim: PitchPlayerState,
-    isSkill: boolean,
-  ) => void;
-  onPhantomBurst: (player: PitchPlayerState) => void;
-  onGkSave: (
-    gk: PitchPlayerState,
-    caught: boolean,
-    isSkill: boolean,
-    deflectVx: number,
-    deflectVy: number,
-  ) => void;
-  onGainControl: (player: PitchPlayerState) => void;
-}
-
-export function getAttackDirection(team: TeamSide): 1 | -1 {
-  return team === 'home' ? 1 : -1;
+  onAnkleBreaker: (dribbler: CourtPlayerState, victim: CourtPlayerState) => void;
+  onSteal: (stealer: CourtPlayerState, victim: CourtPlayerState) => void;
+  onBlock: (blocker: CourtPlayerState, shooter: CourtPlayerState, isSkill: boolean) => void;
+  onRebound: (rebounder: CourtPlayerState, isPutback: boolean) => void;
+  onReceivePass: (receiver: CourtPlayerState, wasAlleyOop: boolean) => void;
+  onClearArc: () => void;
 }
 
 export function getEffectiveStat(
-  p: PitchPlayerState,
-  key: 'spd' | 'sho' | 'pas' | 'def',
-  ctx: Pick<AiContext, 'homeRelics' | 'homeOverdrive' | 'minute'>,
+  p: CourtPlayerState,
+  key: 'spd' | 'sht' | 'dnk' | 'pas' | 'def',
+  ctx: Pick<BasketballAiContext, 'homeRelics' | 'homeOverdrive' | 'clockSec' | 'homeScore' | 'awayScore'>,
 ): number {
-  let base = p.data.stats[key];
-  // Stamina fatigue impact (gentle, never ruins game fun)
-  const fatigueMult = 0.8 + 0.2 * Math.max(0, Math.min(1, p.stamina / 100));
-  base *= fatigueMult;
+  let val = p.data.stats[key];
+  const fatigue = 0.84 + 0.16 * (p.stamina / 100);
+  val *= fatigue;
 
-  if (p.subBuffTimer > 0) {
-    const boost = p.team === 'home' && ctx.homeRelics.has('super_sub_flame') ? 1.25 : 1.22;
-    base *= boost;
+  // ON FIRE streak bonus!
+  const fireThreshold = p.team === 'home' && ctx.homeRelics.has('nba_jam_fire') ? 2 : 3;
+  if (p.streak >= fireThreshold) {
+    val *= 1.18;
+  } else if (p.streak >= fireThreshold - 1) {
+    val *= 1.07;
   }
+
+  if (p.subBuffTimer > 0) val *= 1.2;
   if (p.clutchBuffTimer > 0) {
-    const boost = p.team === 'home' && ctx.homeRelics.has('clutch_maestro') ? 1.26 : 1.16;
-    base *= boost;
+    val *= p.team === 'home' && ctx.homeRelics.has('clutch_mamba') ? 1.24 : 1.14;
   }
-  if (p.team === 'home' && ctx.homeOverdrive) {
-    base *= 1.18;
+  if (p.team === 'home' && ctx.homeOverdrive) val *= 1.18;
+
+  // Clutch Mamba late-game boost
+  if (
+    p.team === 'home' &&
+    ctx.homeRelics.has('clutch_mamba') &&
+    (ctx.clockSec <= 45 || ctx.homeScore >= 16 || ctx.awayScore >= 16)
+  ) {
+    if (key === 'sht' || key === 'dnk') val *= 1.2;
   }
-  if (p.team === 'home' && ctx.homeRelics.has('stoppage_soul') && ctx.minute >= 75) {
-    if (key === 'spd' || key === 'sho') base *= 1.2;
-  }
-  if (p.team === 'home' && ctx.homeRelics.has('phantom_first_touch') && key === 'spd') {
-    base *= 1.1;
-  }
-  return Math.min(125, base);
+
+  return Math.min(130, val);
 }
 
-export function computeAnchor(
-  p: PitchPlayerState,
-  formationId: FormationId,
-  tactic: TacticStyle,
-  ball: BallState,
-  teamHasBall: boolean,
-  timeSec: number,
-): { x: number; y: number } {
-  const form = FORMATIONS[formationId];
-  const slot = form.slots[p.slotIndex] ?? form.slots[0];
-  const tac = TACTIC_META[tactic];
-  const dir = getAttackDirection(p.team);
-
-  if (p.data.role === 'GK') {
-    const gkX = p.team === 'home' ? 28 : PITCH_W - 28;
-    const ballClampY = Math.max(GOAL_TOP + 12, Math.min(GOAL_BOTTOM - 12, ball.y));
-    const gkY = PITCH_H / 2 + (ballClampY - PITCH_H / 2) * 0.72;
-    return { x: gkX, y: gkY };
-  }
-
-  let normX = slot.x;
-  let normY = slot.y;
-
-  // Shift formation organically with ball X
-  const ballNormX = p.team === 'home' ? ball.x / PITCH_W : 1 - ball.x / PITCH_W;
-  const ballShift = (ballNormX - 0.5) * 0.36;
-  const possessionBoost = teamHasBall ? 0.09 : -0.11;
-  const effectiveLinePush = teamHasBall ? tac.linePush : Math.min(0.06, tac.linePush * 0.4);
-  normX += ballShift + possessionBoost + effectiveLinePush;
-
-  // Counter-attack strikers stay high ready to sprint!
-  if (tactic === 'counter' && p.data.role === 'FWD') {
-    normX = Math.max(normX, 0.54 + ballNormX * 0.25);
-  }
-  // All-out attack pushes midfielders/defenders forward ONLY when attacking
-  if (tactic === 'all_out' && teamHasBall && p.data.role !== 'DEF') {
-    normX += 0.09;
-  }
-
-  // Dynamic off-ball darting runs for attackers when team has possession
-  if (teamHasBall && (p.data.role === 'FWD' || p.data.role === 'MID')) {
-    const wave = Math.sin(timeSec * 1.8 + p.slotIndex * 2.1);
-    normX += wave * 0.075;
-    normY += Math.cos(timeSec * 1.4 + p.slotIndex * 1.7) * 0.065;
-  }
-
-  // Subtle vertical shift toward ball Y to stay compact
-  const ballNormY = ball.y / PITCH_H;
-  normY = normY * 0.78 + ballNormY * 0.22;
-
-  normX = Math.max(0.12, Math.min(0.91, normX));
-  normY = Math.max(0.09, Math.min(0.91, normY));
-
-  const worldX = dir === 1 ? normX * PITCH_W : (1 - normX) * PITCH_W;
-  const worldY = normY * PITCH_H;
-  return { x: worldX, y: worldY };
+export function isPlayerOnFire(
+  p: CourtPlayerState,
+  homeRelics: Set<RelicId>,
+): boolean {
+  const threshold = p.team === 'home' && homeRelics.has('nba_jam_fire') ? 2 : 3;
+  return p.streak >= threshold;
 }
 
-export function stepPlayersAI(ctx: AiContext, dt: number, timeSec: number): void {
-  const { ball, players } = ctx;
+export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: number): void {
+  const { ball, players, offenseTeam } = ctx;
   const owner = ball.ownerId ? players.find((p) => p.data.id === ball.ownerId) ?? null : null;
 
-  // Determine designated pressers per team (1 normally, 2 for gegenpress)
-  const pressers = new Set<string>();
-  for (const side of ['home', 'away'] as TeamSide[]) {
-    if (owner && owner.team === side) continue;
-    const tac = side === 'home' ? ctx.homeTactic : ctx.awayTactic;
-    const count = tac === 'gegenpress' ? 2 : 1;
-    const candidates = players
-      .filter((p) => p.team === side && p.data.role !== 'GK' && p.action !== 'knockback')
-      .sort(
-        (a, b) =>
-          Math.hypot(a.x - ball.x, a.y - ball.y) - Math.hypot(b.x - ball.x, b.y - ball.y),
-      );
-    for (let i = 0; i < Math.min(count, candidates.length); i++) {
-      pressers.add(candidates[i].data.id);
+  // 1. Check active pass / alley-oop catch!
+  if (ball.ownerId === null && (ball.flightMode === 'pass' || ball.flightMode === 'alley_oop')) {
+    const target = players.find((p) => p.data.id === ball.targetPlayerId);
+    if (target) {
+      const dist = Math.hypot(ball.x - target.x, ball.y - target.y);
+      if (ball.flightMode === 'alley_oop' && dist < 44 && ball.z > 22 && ball.z < 126) {
+        ctx.onReceivePass(target, true);
+        return;
+      }
+      if (ball.flightMode === 'pass' && dist < 34 && ball.z < 58) {
+        ctx.onReceivePass(target, false);
+        return;
+      }
     }
   }
 
+  // 2. Check active Shot Block interception by leaping defenders!
+  if (ball.ownerId === null && ball.flightMode === 'shot' && ball.vz > 40) {
+    const defenders = players.filter((p) => p.team !== offenseTeam && p.cooldown <= 0);
+    for (const def of defenders) {
+      const dist = Math.hypot(ball.x - def.x, ball.y - def.y);
+      const hasBlockRelic = def.team === 'home' && ctx.homeRelics.has('block_party');
+      const blockRange = hasBlockRelic ? 34 : 26;
+      if (dist < blockRange && ball.z > 24 && ball.z < 92) {
+        const shooter = players.find((p) => p.data.id === ball.shotShooterId);
+        // Fadeaway Crown is nearly unblockable!
+        if (ball.activeSkill === 'fadeaway_crown') continue;
+        const defStat = getEffectiveStat(def, 'def', ctx);
+        const hasChaseSkill = def.data.skill === 'chasedown_block' && def.skillCooldown <= 0;
+        const chance =
+          (hasChaseSkill ? 0.42 : 0.14) +
+          (defStat - 74) * 0.006 +
+          (hasBlockRelic ? 0.16 : 0) +
+          (def.clutchBuffTimer > 0 ? 0.28 : 0);
+
+        if (Math.random() < chance) {
+          if (hasChaseSkill) def.skillCooldown = 20;
+          def.action = 'block_jump';
+          def.actionTimer = 0.52;
+          def.vz = 260;
+          def.cooldown = 1.0;
+          if (shooter) ctx.onBlock(def, shooter, hasChaseSkill || hasBlockRelic);
+          return;
+        } else {
+          def.cooldown = 0.5;
+        }
+      }
+    }
+  }
+
+  // 3. Step every player
   for (const p of players) {
-    // Tick timers
     p.animTime += dt;
     if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dt);
     if (p.skillCooldown > 0) p.skillCooldown = Math.max(0, p.skillCooldown - dt);
     if (p.subBuffTimer > 0) p.subBuffTimer = Math.max(0, p.subBuffTimer - dt);
     if (p.clutchBuffTimer > 0) p.clutchBuffTimer = Math.max(0, p.clutchBuffTimer - dt);
 
-    // Decay afterimages
+    // Fade afterimages
     for (let i = p.afterimages.length - 1; i >= 0; i--) {
-      p.afterimages[i].alpha -= dt * 3.8;
-      if (p.afterimages[i].alpha <= 0.04) p.afterimages.splice(i, 1);
+      p.afterimages[i].alpha -= dt * 3.6;
+      if (p.afterimages[i].alpha <= 0.03) p.afterimages.splice(i, 1);
     }
 
-    // Vertical jump gravity
+    // DUNK FLIGHT STATE (dramatic parabolic soar to the rim!)
+    if (p.action === 'dunk_flight') {
+      p.dunkProgress += dt * 1.9;
+      const t = Math.min(1, p.dunkProgress);
+      p.x = p.dunkStartX + (p.dunkTargetX - p.dunkStartX) * t;
+      p.y = p.dunkStartY + (p.dunkTargetY - p.dunkStartY) * t;
+      p.z = Math.sin(t * Math.PI) * 78 + t * 14;
+      p.facingX = HOOP_X >= p.x ? 1 : -1;
+
+      // Carry ball cleanly up in dunking hand!
+      ball.ownerId = p.data.id;
+      ball.flightMode = 'held';
+      ball.x = p.x + p.facingX * 6;
+      ball.y = p.y - 4;
+      ball.z = p.z + 24;
+
+      if (Math.random() < 0.65) {
+        p.afterimages.push({
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          facingX: p.facingX,
+          action: 'dunk_flight',
+          alpha: 0.72,
+          color: p.dunkSkill ? '#ff4d2e' : '#facc15',
+        });
+      }
+
+      // Mid-air chasedown block opportunity by paint defender!
+      if (t > 0.35 && t < 0.78) {
+        const blocker = players.find(
+          (d) =>
+            d.team !== p.team &&
+            d.cooldown <= 0 &&
+            d.action !== 'ankle_broken' &&
+            Math.hypot(d.x - p.x, d.y - p.y) < 36,
+        );
+        if (blocker) {
+          const defStat = getEffectiveStat(blocker, 'def', ctx);
+          const dnkStat = getEffectiveStat(p, 'dnk', ctx);
+          const hasBlockRelic = blocker.team === 'home' && ctx.homeRelics.has('block_party');
+          const hasChase = blocker.data.skill === 'chasedown_block' && blocker.skillCooldown <= 0;
+          const blockProb =
+            (hasChase ? 0.36 : 0.11) +
+            (defStat - dnkStat) * 0.005 +
+            (hasBlockRelic ? 0.14 : 0) +
+            (blocker.clutchBuffTimer > 0 ? 0.32 : 0) -
+            (p.dunkSkill === 'meteor_dunk' ? 0.12 : 0);
+
+          blocker.cooldown = 0.9;
+          if (Math.random() < Math.max(0.04, blockProb)) {
+            if (hasChase) blocker.skillCooldown = 20;
+            blocker.action = 'block_jump';
+            blocker.actionTimer = 0.55;
+            blocker.vz = 275;
+            p.action = 'ankle_broken';
+            p.actionTimer = 0.45;
+            p.vz = 60;
+            ctx.onBlock(blocker, p, hasChase || hasBlockRelic);
+            return;
+          }
+        }
+      }
+
+      if (t >= 1) {
+        ctx.onCompleteDunk(p);
+        return;
+      }
+      continue;
+    }
+
+    // Standard vertical jump physics
     if (p.z > 0 || p.vz !== 0) {
-      p.vz -= 480 * dt;
+      p.vz -= 640 * dt;
       p.z += p.vz * dt;
       if (p.z <= 0) {
         p.z = 0;
@@ -199,576 +244,456 @@ export function stepPlayersAI(ctx: AiContext, dt: number, timeSec: number): void
       }
     }
 
-    // Locked animation states (slide tackle, kick strike, dive, knockback)
+    // Locked action states (crossover burst, ankle_broken sitdown, jump_shot, block_jump, steal_swipe)
     if (p.actionTimer > 0) {
       p.actionTimer -= dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= Math.pow(0.91, dt * 60);
-      p.vy *= Math.pow(0.91, dt * 60);
-      clampPlayerInPitch(p);
-
-      // Spawn afterimage during dramatic slide or dive
-      if (
-        (p.action === 'slide_tackle' || p.action === 'gk_dive') &&
-        Math.random() < 0.45
-      ) {
-        p.afterimages.push({
-          x: p.x,
-          y: p.y,
-          facingX: p.facingX,
-          action: p.action,
-          animFrame: 0,
-          alpha: 0.65,
-          color: p.action === 'gk_dive' ? '#34d399' : '#fb923c',
-        });
-      }
-
-      if (p.actionTimer <= 0) {
-        p.action = 'idle';
-      }
+      p.vx *= Math.pow(0.88, dt * 60);
+      p.vy *= Math.pow(0.88, dt * 60);
+      clampInCourt(p);
+      if (p.actionTimer <= 0) p.action = 'idle';
       continue;
     }
 
-    const tactic = p.team === 'home' ? ctx.homeTactic : ctx.awayTactic;
-    const formation = p.team === 'home' ? ctx.homeFormation : ctx.awayFormation;
-    const tacMeta = TACTIC_META[tactic];
-    const teamHasBall = owner?.team === p.team;
-
-    // Goalkeeper specialized AI
-    if (p.data.role === 'GK') {
-      stepGoalkeeperAI(p, ctx, dt);
+    // REBOUND / LOOSE BALL CHASE!
+    if (ball.ownerId === null && (ball.flightMode === 'rebound' || ball.flightMode === 'loose')) {
+      const dist = Math.hypot(ball.x - p.x, ball.y - p.y);
+      const hasBoardRelic = p.team === 'home' && ctx.homeRelics.has('glass_cleaner');
+      const reach = p.data.role === 'BIG' ? 30 : 22;
+      if (dist < reach && ball.z < 64 && p.cooldown <= 0) {
+        const isOffReb = p.team === offenseTeam;
+        const canPutback =
+          isOffReb &&
+          Math.hypot(p.x - HOOP_X, p.y - HOOP_Y) < 92 &&
+          (p.data.skill === 'titan_board' || hasBoardRelic || Math.random() < 0.35);
+        p.vz = 150;
+        p.cooldown = 0.4;
+        ctx.onRebound(p, canPutback);
+        return;
+      }
+      steerTo(p, ball.x, ball.y, 1.08, ctx, dt);
       continue;
     }
 
-    // Outfield: Ball Carrier AI
+    // OFFENSE BALL CARRIER AI
     if (owner && owner.data.id === p.data.id) {
-      stepCarrierAI(p, ctx, dt, tactic);
+      stepBallHandlerAI(p, ctx, dt);
       continue;
     }
 
-    // Outfield: Loose ball chase / Pressing / Tactical Positioning
-    const distToBall = Math.hypot(ball.x - p.x, ball.y - p.y);
-    const isPresser = pressers.has(p.data.id);
-
-    // Check aerial volley/header opportunity on incoming lofted pass/cross!
+    // Move to meet an incoming pass cleanly!
     if (
       ball.ownerId === null &&
-      distToBall < 24 &&
-      ball.z > 14 &&
-      ball.z < 52 &&
-      p.cooldown <= 0 &&
-      ball.lastTouchTeam === p.team
+      (ball.flightMode === 'pass' || ball.flightMode === 'alley_oop') &&
+      ball.targetPlayerId === p.data.id
     ) {
-      const atkDir = getAttackDirection(p.team);
-      const goalX = atkDir === 1 ? PITCH_W : 0;
-      const distGoal = Math.hypot(goalX - p.x, PITCH_H / 2 - p.y);
-      if (distGoal < 240) {
-        // Dramatic aerial header / volley shot!
-        const oppGk = players.find((o) => o.team !== p.team && o.data.role === 'GK');
-        const targetY =
-          oppGk && oppGk.y > PITCH_H / 2
-            ? GOAL_TOP + 18 + Math.random() * 24
-            : GOAL_BOTTOM - 18 - Math.random() * 24;
-        const useSkill: SkillId | null =
-          p.data.skill === 'sky_thunder' ||
-          (p.team === 'home' && ctx.homeRelics.has('volley_masters'))
-            ? 'sky_thunder'
-            : null;
-        p.action = 'header_jump';
-        p.actionTimer = 0.42;
-        p.vz = 155;
-        p.cooldown = 0.55;
-        ctx.onShoot(
-          p,
-          goalX,
-          targetY,
-          useSkill ? 0.96 : 0.82,
-          0.18,
-          (Math.random() - 0.5) * 0.4,
-          useSkill,
-        );
-        continue;
-      }
-    }
-
-    // Check ground ball pickup when loose
-    if (ball.ownerId === null && distToBall < 18 && ball.z < 18 && p.cooldown <= 0) {
-      ctx.onGainControl(p);
+      steerTo(p, ball.x, ball.y, 1.15, ctx, dt);
       continue;
     }
 
-    // Check tackle against opposing carrier
-    if (owner && owner.team !== p.team && p.cooldown <= 0) {
-      const distCarrier = Math.hypot(owner.x - p.x, owner.y - p.y);
-      const ironWall = p.team === 'home' && ctx.homeRelics.has('iron_wall_bonus');
-      const canSkillTackle =
-        p.data.skill === 'iron_breaker' && p.skillCooldown <= 0 && distCarrier < 56;
-      const tackleRange = (canSkillTackle ? 52 : 25) * (ironWall ? 1.18 : 1);
-
-      if (distCarrier < tackleRange) {
-        const defVal = getEffectiveStat(p, 'def', ctx) + (canSkillTackle ? 24 : 0) + (ironWall ? 14 : 0);
-        const oppCtrl = getEffectiveStat(owner, 'spd', ctx) * 0.5 + getEffectiveStat(owner, 'pas', ctx) * 0.5;
-        const winProb = Math.max(0.22, Math.min(0.84, 0.44 + (defVal - oppCtrl) * 0.011));
-
-        // Carrier Phantom Slip dodge check!
-        if (
-          owner.data.skill === 'phantom_slip' &&
-          owner.skillCooldown <= 0 &&
-          Math.random() < 0.32
-        ) {
-          owner.skillCooldown = 26;
-          owner.vx += getAttackDirection(owner.team) * 140;
-          owner.cooldown = 0.25;
-          p.cooldown = 0.7;
-          ctx.onPhantomBurst(owner);
-        } else if (Math.random() < winProb * (canSkillTackle ? 1.1 : 0.56)) {
-          if (canSkillTackle) p.skillCooldown = 26;
-          ctx.onTackle(p, owner, canSkillTackle);
-          continue;
-        } else {
-          p.cooldown = 0.55;
-        }
-      }
-    }
-
-    // Movement target selection
-    let targetX: number;
-    let targetY: number;
-    let sprintFactor = 0.86;
-
-    if (isPresser) {
-      // Intercept ahead of moving ball
-      targetX = ball.x + ball.vx * 0.16;
-      targetY = ball.y + ball.vy * 0.16;
-      sprintFactor = Math.min(1.12, 0.96 * tacMeta.pressAggression);
+    // OFF-BALL OFFENSE OR DEFENSE AI
+    if (p.team === offenseTeam) {
+      stepOffBallOffense(p, owner, ctx, dt, timeSec);
     } else {
-      const anchor = computeAnchor(p, formation, tactic, ball, teamHasBall, timeSec);
-      targetX = anchor.x;
-      targetY = anchor.y;
-      sprintFactor = teamHasBall ? 0.94 : 0.85;
+      stepDefenseAI(p, owner, ctx, dt);
     }
-
-    // Soft anti-clumping separation from teammates
-    let sepX = 0;
-    let sepY = 0;
-    for (const mate of players) {
-      if (mate === p || mate.team !== p.team || mate.data.role === 'GK') continue;
-      const dx = p.x - mate.x;
-      const dy = p.y - mate.y;
-      const d = Math.hypot(dx, dy);
-      if (d > 0.1 && d < 66) {
-        const push = ((66 - d) / 66) * 48;
-        sepX += (dx / d) * push;
-        sepY += (dy / d) * push;
-      }
-    }
-
-    steerPlayerToward(p, targetX + sepX, targetY + sepY, sprintFactor, ctx, dt, tacMeta.staminaDrain);
   }
 }
 
-function stepGoalkeeperAI(gk: PitchPlayerState, ctx: AiContext, dt: number): void {
+function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: number): void {
   const { ball, players } = ctx;
-  const isHome = gk.team === 'home';
-  const ownGoalX = isHome ? 0 : PITCH_W;
-  const ballHeadingToGoal = isHome ? ball.vx < -95 : ball.vx > 95;
+  const tactic = p.team === 'home' ? ctx.homeTactic : ctx.awayTactic;
+  const tacMeta = TACTIC_META[tactic];
+  const distHoop = Math.hypot(p.x - HOOP_X, p.y - HOOP_Y);
+  const behindArc = isBehindThreePointArc(p.x, p.y);
+  const mates = players.filter((m) => m.team === p.team && m.data.id !== p.data.id);
+  const defenders = players.filter((d) => d.team !== p.team && d.action !== 'ankle_broken');
 
-  // GK holding the ball -> quickly distribute to open mid-range outlet!
-  if (ball.ownerId === gk.data.id) {
-    gk.cooldown = Math.max(0, gk.cooldown);
-    if (gk.cooldown <= 0) {
-      const enemies = players.filter((e) => e.team !== gk.team);
-      const mates = players
-        .filter((m) => m.team === gk.team && m.data.id !== gk.data.id)
-        .sort((a, b) => {
-          const distA = Math.abs(a.x - ownGoalX);
-          const distB = Math.abs(b.x - ownGoalX);
-          const spaceA = Math.min(...enemies.map((e) => Math.hypot(e.x - a.x, e.y - a.y)));
-          const spaceB = Math.min(...enemies.map((e) => Math.hypot(e.x - b.x, e.y - b.y)));
-          const scoreA = spaceA * 1.4 - Math.abs(distA - 280) * 0.45;
-          const scoreB = spaceB * 1.4 - Math.abs(distB - 280) * 0.45;
-          return scoreB - scoreA;
-        });
-      const target = mates[0];
-      if (target) {
-        const hasCounterArm = isHome && ctx.homeRelics.has('keeper_counter_arm');
-        const dist = Math.hypot(target.x - gk.x, target.y - gk.y);
-        const speed = Math.min(500, (hasCounterArm ? 460 : 370) + dist * 0.15);
-        const loft = dist > 260 ? 185 : 90;
-        gk.action = 'kick_strike';
-        gk.actionTimer = 0.25;
-        gk.cooldown = 0.7;
-        ctx.onPass(
-          gk,
-          target,
-          target.x + getAttackDirection(gk.team) * 28,
-          target.y,
-          speed,
-          loft,
-          0,
-          null,
-          false,
-        );
+  // 0. MUST CLEAR 3-POINT ARC RULE!
+  if (ctx.needsClearArc) {
+    if (behindArc) {
+      ctx.onClearArc();
+    } else {
+      // Outlet pass to a teammate already behind the arc, OR dribble straight out!
+      const openOutlet = mates.find((m) => isBehindThreePointArc(m.x, m.y));
+      if (openOutlet && p.cooldown <= 0) {
+        p.cooldown = 0.45;
+        ctx.onPass(p, openOutlet, null, false, p.chemistryPartners.includes(openOutlet.data.id));
+        return;
       }
-    }
-    return;
-  }
-
-  // Intercept fast incoming shot!
-  if (ball.ownerId === null && ballHeadingToGoal) {
-    const distX = Math.abs(ball.x - gk.x);
-    const timeToGk = distX / Math.max(80, Math.abs(ball.vx));
-    if (timeToGk < 0.36 && distX < 185) {
-      const predY = ball.y + ball.vy * timeToGk;
-      const inGoalWindow = predY > GOAL_TOP - 22 && predY < GOAL_BOTTOM + 22;
-      if (inGoalWindow && gk.cooldown <= 0) {
-        const dy = predY - gk.y;
-        const absDy = Math.abs(dy);
-        const defStat = getEffectiveStat(gk, 'def', ctx);
-        const hasSpider = gk.data.skill === 'spider_reflex' && gk.skillCooldown <= 0;
-        const hasKeeperRelic = isHome && ctx.homeRelics.has('keeper_counter_arm');
-        const clutchBoost = gk.clutchBuffTimer > 0 ? 1.38 : 1;
-
-        const baseReach =
-          (38 + (defStat / 100) * 32) *
-          (hasKeeperRelic ? 1.15 : 1) *
-          clutchBoost *
-          (hasSpider ? 1.25 : 1);
-
-        // Execute dive when ball reaches GK plane
-        if (distX < 34 && ball.z < 58) {
-          const shotDifficulty =
-            (ball.activeSkill ? 14 : 0) + ball.shotPower * 12 + Math.abs(ball.spin) * 5;
-          const saveChance = Math.max(
-            0.18,
-            Math.min(0.92, (baseReach - absDy) / 26 + (defStat - 68 - shotDifficulty) * 0.014),
-          );
-
-          gk.action = 'gk_dive';
-          gk.actionTimer = 0.44;
-          gk.vy = Math.sign(dy || 1) * Math.min(280, absDy * 5.4 + 100);
-          gk.vx = (isHome ? 1 : -1) * 18;
-          gk.cooldown = 0.58;
-
-          if (absDy <= baseReach + 12 && Math.random() < saveChance) {
-            const isHeroic = absDy > 30 || ball.activeSkill !== null;
-            if (isHeroic && hasSpider) gk.skillCooldown = 28;
-            const catchClean = !ball.activeSkill && Math.hypot(ball.vx, ball.vy) < 520 && Math.random() < 0.55;
-            const deflectVx = (isHome ? 1 : -1) * (150 + Math.random() * 140);
-            const deflectVy = Math.sign(dy || (Math.random() - 0.5)) * (130 + Math.random() * 140);
-            ctx.onGkSave(gk, catchClean, isHeroic && hasSpider, deflectVx, deflectVy);
-            return;
-          }
-        }
-      }
+      const ang = Math.atan2(p.y - HOOP_Y, p.x - HOOP_X);
+      const outX = HOOP_X + Math.cos(ang) * (ARC_RADIUS + 34);
+      const outY = Math.min(COURT_H - 42, HOOP_Y + Math.sin(ang) * (ARC_RADIUS + 34));
+      steerTo(p, outX, outY, 1.24, ctx, dt);
+      p.action = 'dribble';
+      syncHeldBallDribble(p, ball, dt);
+      return;
     }
   }
 
-  // Loose ball inside box -> sweep & pick up
-  const distBall = Math.hypot(ball.x - gk.x, ball.y - gk.y);
-  if (ball.ownerId === null && distBall < 22 && ball.z < 24 && gk.cooldown <= 0) {
-    gk.cooldown = 0.55;
-    ctx.onGainControl(gk);
-    return;
-  }
-
-  // Position cleanly along goal arc
-  const targetX = isHome
-    ? Math.min(82, 24 + Math.max(0, 180 - ball.x) * 0.25)
-    : Math.max(PITCH_W - 82, PITCH_W - 24 - Math.max(0, ball.x - (PITCH_W - 180)) * 0.25);
-  const clampedBallY = Math.max(GOAL_TOP + 14, Math.min(GOAL_BOTTOM - 14, ball.y));
-  const targetY = PITCH_H / 2 + (clampedBallY - PITCH_H / 2) * 0.8;
-
-  steerPlayerToward(gk, targetX, targetY, 0.95, ctx, dt, 0.4);
-  gk.facingX = isHome ? 1 : -1;
-}
-
-function stepCarrierAI(
-  p: PitchPlayerState,
-  ctx: AiContext,
-  dt: number,
-  tactic: TacticStyle,
-): void {
-  const { ball, players } = ctx;
-  const dir = getAttackDirection(p.team);
-  const goalX = dir === 1 ? PITCH_W : 0;
-  const distToGoal = Math.hypot(goalX - p.x, PITCH_H / 2 - p.y);
-  const enemies = players.filter((e) => e.team !== p.team && e.data.role !== 'GK');
-  const mates = players.filter((m) => m.team === p.team && m.data.id !== p.data.id && m.data.role !== 'GK');
-  const oppGk = players.find((e) => e.team !== p.team && e.data.role === 'GK');
-
-  let nearestEnemyDist = 999;
-  let evadeX = 0;
-  let evadeY = 0;
-  for (const e of enemies) {
-    const dx = p.x - e.x;
-    const dy = p.y - e.y;
-    const d = Math.hypot(dx, dy);
-    if (d < nearestEnemyDist) nearestEnemyDist = d;
-    if (d < 85 && d > 0.1) {
-      evadeX += (dx / d) * ((85 - d) / 85);
-      evadeY += (dy / d) * ((85 - d) / 85);
+  // Nearest defender check
+  let nearestDef: CourtPlayerState | null = null;
+  let nearestDefDist = 999;
+  for (const d of defenders) {
+    const dist = Math.hypot(d.x - p.x, d.y - p.y);
+    if (dist < nearestDefDist) {
+      nearestDefDist = dist;
+      nearestDef = d;
     }
   }
 
-  // Decision tick (governed by cooldown so decisions look crisp and readable)
-  if (p.cooldown <= 0) {
-    const shoStat = getEffectiveStat(p, 'sho', ctx);
-    const pasStat = getEffectiveStat(p, 'pas', ctx);
+  const urgentShot = ctx.shotClock <= 2.3;
 
-    // 1. Evaluate SHOT!
-    const maxShotRange =
-      p.data.skill === 'blaze_cannon' || p.data.skill === 'crescent_curve'
-        ? 295
-        : tactic === 'all_out'
-          ? 275
-          : 235;
-    const goodAngle = Math.abs(p.y - PITCH_H / 2) < 165;
-    const isStoppageBoost = p.team === 'home' && ctx.homeRelics.has('stoppage_soul') && ctx.minute >= 75;
-    const shotUrgency =
-      distToGoal < 135
-        ? 0.78
-        : distToGoal < maxShotRange && goodAngle
-          ? 0.12 + ((maxShotRange - distToGoal) / maxShotRange) * 0.36 + (shoStat - 75) * 0.006
-          : 0;
+  // Decision tick
+  if (p.cooldown <= 0 || urgentShot) {
+    const sht = getEffectiveStat(p, 'sht', ctx);
+    const dnk = getEffectiveStat(p, 'dnk', ctx);
 
-    if (
-      shotUrgency > 0 &&
-      Math.random() < shotUrgency * (p.clutchBuffTimer > 0 ? 1.8 : 1) * (dt * 5.2)
-    ) {
-      const aimTop = oppGk ? oppGk.y > PITCH_H / 2 : Math.random() < 0.5;
-      const targetY = aimTop
-        ? GOAL_TOP + 12 + Math.random() * 28
-        : GOAL_BOTTOM - 12 - Math.random() * 28;
-
-      // Determine Signature Shooting Skill!
-      let skill: SkillId | null = null;
-      const skillReady = p.skillCooldown <= 0 || (isStoppageBoost && p.skillCooldown < 8);
-      const overdriveReady = p.team === 'home' && ctx.homeOverdrive && p.skillCooldown < 8;
-
-      if (skillReady || overdriveReady) {
-        if (p.data.skill === 'blaze_cannon') {
-          skill = 'blaze_cannon';
-        } else if (p.data.skill === 'crescent_curve') {
-          skill = 'crescent_curve';
-        } else if (p.team === 'home' && ctx.homeOverdrive && distToGoal < 230 && Math.random() < 0.45) {
-          skill = shoStat >= 80 ? 'blaze_cannon' : 'crescent_curve';
-        }
-      }
-
-      const hasBananaRelic = p.team === 'home' && ctx.homeRelics.has('banana_physics');
-      const power = Math.min(1, 0.62 + (shoStat / 100) * 0.32 + (skill ? 0.16 : 0) + (hasBananaRelic ? 0.1 : 0));
-      let spin = 0;
-      if (skill === 'crescent_curve') {
-        spin = (targetY < p.y ? -1 : 1) * (hasBananaRelic ? 2.1 : 1.65);
-      } else if (hasBananaRelic) {
-        spin = (targetY < p.y ? -1 : 1) * 1.15;
-      } else {
-        spin = (Math.random() - 0.5) * 0.55;
-      }
-
-      p.action = 'kick_strike';
-      p.actionTimer = 0.28;
-      p.cooldown = 0.65;
-      if (skill) p.skillCooldown = isStoppageBoost ? 16 : 28;
-      ctx.onShoot(p, goalX, targetY, power, skill === 'blaze_cannon' ? 0.16 : 0.28, spin, skill);
+    // 1. DUNK DRIVE when close to hoop!
+    if (distHoop < 118 && !behindArc && (dnk >= 68 || distHoop < 72 || urgentShot)) {
+      const canMeteor =
+        (p.data.skill === 'meteor_dunk' && p.skillCooldown <= 0) ||
+        (p.team === 'home' && ctx.homeOverdrive && p.skillCooldown < 8);
+      if (canMeteor) p.skillCooldown = 22;
+      ctx.onStartDunk(p, canMeteor ? 'meteor_dunk' : null);
       return;
     }
 
-    // 2. Evaluate WING CROSS into penalty box!
-    const inWingZone = Math.abs(p.y - PITCH_H / 2) > 125 && distToGoal < 330;
-    if (inWingZone) {
-      const boxRunners = mates.filter(
-        (m) => Math.hypot(goalX - m.x, PITCH_H / 2 - m.y) < 210,
-      );
-      if (boxRunners.length > 0 && Math.random() < dt * 7.5) {
-        const target =
-          boxRunners.sort((a, b) => (b.data.archetype === 'aerial' ? 1 : 0) - (a.data.archetype === 'aerial' ? 1 : 0))[0];
-        const leadX = target.x + dir * 24;
-        const leadY = Math.max(GOAL_TOP - 10, Math.min(GOAL_BOTTOM + 10, target.y));
-        const isGolden = p.chemistryPartners.includes(target.data.id);
-        p.action = 'kick_strike';
-        p.actionTimer = 0.24;
-        p.cooldown = 0.55;
-        ctx.onPass(
-          p,
-          target,
-          leadX,
-          leadY,
-          360 + pasStat * 1.1,
-          235,
-          p.y < PITCH_H / 2 ? 0.95 : -0.95,
-          null,
-          isGolden,
-        );
+    // 2. ALLEY-OOP LOB when a highflyer/BIG is cutting toward the rim!
+    const lobTarget = mates.find(
+      (m) =>
+        Math.hypot(m.x - HOOP_X, m.y - HOOP_Y) < 118 &&
+        m.data.stats.dnk >= 78 &&
+        m.action !== 'dunk_flight',
+    );
+    const lobChance =
+      (p.data.skill === 'sky_alley_oop' ? 0.55 : 0.22) *
+      tacMeta.dunkBias *
+      (p.team === 'home' && ctx.homeRelics.has('lob_city_wires') ? 1.5 : 1);
+    if (lobTarget && distHoop > 135 && Math.random() < lobChance * dt * 4.5) {
+      const useSkill: SkillId | null =
+        p.data.skill === 'sky_alley_oop' && p.skillCooldown <= 0 ? 'sky_alley_oop' : null;
+      if (useSkill) p.skillCooldown = 22;
+      p.cooldown = 0.7;
+      ctx.onPass(p, lobTarget, useSkill, true, p.chemistryPartners.includes(lobTarget.data.id));
+      return;
+    }
+
+    // 3. ANKLE BREAKER CROSSOVER when facing tight 1v1 defense!
+    if (nearestDef && nearestDefDist < 42 && nearestDef.action !== 'ankle_broken') {
+      const hasAnkleRelic = p.team === 'home' && ctx.homeRelics.has('ankle_reaper');
+      const hasAnkleSkill = p.data.skill === 'ankle_breaker' && p.skillCooldown <= 0;
+      const crossChance =
+        (hasAnkleSkill ? 0.55 : 0.14) *
+        tacMeta.isoBias *
+        (hasAnkleRelic ? 1.85 : 1);
+      if (Math.random() < crossChance * dt * 4.2) {
+        if (hasAnkleSkill) p.skillCooldown = 20;
+        p.action = 'crossover';
+        p.actionTimer = 0.34;
+        const sideDir = p.x > HOOP_X ? -1 : 1;
+        p.vx = sideDir * 195;
+        p.vy = -125;
+        p.cooldown = 0.38;
+        ctx.onAnkleBreaker(p, nearestDef);
         return;
       }
     }
 
-    // 3. Evaluate PASS / LASER THROUGH-BALL!
-    const pressThreshold = tactic === 'tiki_taka' ? 88 : tactic === 'counter' ? 76 : 64;
-    const passChance =
-      nearestEnemyDist < pressThreshold ? dt * 11 : tactic === 'tiki_taka' ? dt * 4.5 : dt * 2.4;
+    // 4. THREE-POINT / MID-RANGE JUMP SHOT!
+    const openBonus = nearestDefDist > 52 ? 1.65 : nearestDefDist > 34 ? 1.0 : 0.45;
+    const shootDesire =
+      urgentShot
+        ? 1.0
+        : behindArc
+          ? ((sht - 55) / 45) * 0.42 * tacMeta.threeBias * openBonus
+          : distHoop < 175
+            ? ((sht - 52) / 45) * 0.36 * openBonus
+            : 0.04;
 
-    if (Math.random() < passChance) {
-      let bestMate: PitchPlayerState | null = null;
+    if (urgentShot || Math.random() < shootDesire * dt * 5.0) {
+      let skill: SkillId | null = null;
+      let isFadeaway = false;
+      if (behindArc && p.data.skill === 'stepback_three' && (p.skillCooldown <= 0 || urgentShot)) {
+        skill = 'stepback_three';
+        p.skillCooldown = 20;
+        // Dramatic step-back hop!
+        const awayAng = Math.atan2(p.y - HOOP_Y, p.x - HOOP_X);
+        p.x = Math.max(36, Math.min(COURT_W - 36, p.x + Math.cos(awayAng) * 18));
+        p.y = Math.min(COURT_H - 36, p.y + Math.sin(awayAng) * 18);
+      } else if (!behindArc && p.data.skill === 'fadeaway_crown' && p.skillCooldown <= 0) {
+        skill = 'fadeaway_crown';
+        isFadeaway = true;
+        p.skillCooldown = 20;
+      } else if (nearestDefDist < 36 && !behindArc) {
+        isFadeaway = true;
+      }
+      ctx.onShoot(p, behindArc, skill, isFadeaway);
+      return;
+    }
+
+    // 5. SMART PASS to open teammate (especially Sharpshooter or Golden Chemistry Partner!)
+    const passDesire = (tactic === 'splash_three' ? 0.65 : tactic === 'iso_hero' ? 0.22 : 0.46) * (nearestDefDist < 40 ? 1.55 : 0.85);
+    if (Math.random() < passDesire * dt * 3.8) {
+      let bestMate: CourtPlayerState | null = null;
       let bestScore = -999;
-
       for (const m of mates) {
-        const dist = Math.hypot(m.x - p.x, m.y - p.y);
-        if (dist < 42 || dist > 440) continue;
-        const progress = (m.x - p.x) * dir;
+        const mDefSpace = Math.min(...defenders.map((d) => Math.hypot(d.x - m.x, d.y - m.y)), 180);
         const isGolden = p.chemistryPartners.includes(m.data.id);
-
-        // Check openness of teammate
-        let mateSpace = 150;
-        for (const e of enemies) {
-          mateSpace = Math.min(mateSpace, Math.hypot(e.x - m.x, e.y - m.y));
-        }
-
-        let score =
-          progress * (tactic === 'counter' ? 1.35 : 0.85) +
-          mateSpace * 1.1 -
-          Math.abs(dist - 175) * 0.22 +
-          (isGolden ? 48 : 0);
-        if (m.data.role === 'FWD') score += 28;
-
+        const score =
+          mDefSpace * 1.15 +
+          (isGolden ? 45 : 0) +
+          (tactic === 'splash_three' && isBehindThreePointArc(m.x, m.y) ? m.data.stats.sht * 0.6 : 0) +
+          (Math.hypot(m.x - HOOP_X, m.y - HOOP_Y) < 130 ? m.data.stats.dnk * 0.55 : 0);
         if (score > bestScore) {
           bestScore = score;
           bestMate = m;
         }
       }
-
-      if (bestMate && bestScore > 25) {
-        const dist = Math.hypot(bestMate.x - p.x, bestMate.y - p.y);
-        const progress = (bestMate.x - p.x) * dir;
-        const isGolden = p.chemistryPartners.includes(bestMate.data.id);
-        const canLaser =
-          p.data.skill === 'laser_thread' &&
-          p.skillCooldown <= 0 &&
-          progress > 65 &&
-          dist > 110;
-        const speedBoost =
-          (isGolden && p.team === 'home' && ctx.homeRelics.has('golden_chemistry') ? 1.28 : 1) *
-          (p.team === 'home' && ctx.homeRelics.has('thunder_tackle') ? 1.12 : 1);
-
-        const passSpeed = (canLaser ? 560 : 350 + pasStat * 1.6) * speedBoost;
-        const travelT = Math.min(0.75, dist / passSpeed);
-        const leadX = Math.max(
-          45,
-          Math.min(PITCH_W - 45, bestMate.x + bestMate.vx * travelT * 0.8 + dir * (canLaser ? 36 : 16)),
-        );
-        const leadY = Math.max(35, Math.min(PITCH_H - 35, bestMate.y + bestMate.vy * travelT * 0.7));
-
-        p.action = 'kick_strike';
-        p.actionTimer = 0.22;
-        p.cooldown = 0.55;
-        if (canLaser) p.skillCooldown = 28;
-
+      if (bestMate && bestScore > 48) {
+        const canNoLook = p.data.skill === 'nolook_dime' && p.skillCooldown <= 0;
+        if (canNoLook) p.skillCooldown = 20;
+        p.cooldown = 0.5;
         ctx.onPass(
           p,
           bestMate,
-          leadX,
-          leadY,
-          passSpeed,
-          dist > 260 && !canLaser ? 145 : 22,
-          0,
-          canLaser ? 'laser_thread' : null,
-          isGolden,
+          canNoLook ? 'nolook_dime' : null,
+          false,
+          p.chemistryPartners.includes(bestMate.data.id),
         );
         return;
       }
     }
   }
 
-  // 4. Dribble dynamically toward goal + open lane
-  const targetX = goalX - dir * 55 + evadeX * 85;
-  const targetY = PITCH_H / 2 + (p.y - PITCH_H / 2) * 0.55 + evadeY * 95;
-  const tacMeta = TACTIC_META[tactic];
-  steerPlayerToward(p, targetX, targetY, 0.92, ctx, dt, tacMeta.staminaDrain);
-  p.action = 'dribble';
+  // 6. Drive or Probe perimeter based on tactic!
+  let driveX = HOOP_X;
+  let driveY = HOOP_Y + 72;
+  if (tactic === 'splash_three' && p.data.stats.sht >= 82) {
+    // Orbit around the 3pt arc looking for daylight
+    const ang = Math.atan2(p.y - HOOP_Y, p.x - HOOP_X) + (p.slotIndex % 2 === 0 ? 0.25 : -0.25);
+    driveX = HOOP_X + Math.cos(ang) * (ARC_RADIUS + 18);
+    driveY = Math.max(120, Math.min(COURT_H - 48, HOOP_Y + Math.sin(ang) * (ARC_RADIUS + 18)));
+  } else if (nearestDef && nearestDefDist < 55) {
+    // Weave laterally around defender toward hoop
+    const dodgeDir = p.x < nearestDef.x ? -1 : 1;
+    driveX = HOOP_X + dodgeDir * 58;
+    driveY = Math.max(92, p.y - 52);
+  }
 
-  // Position ball crisply at carrier's feet
-  const strideBob = Math.sin(p.animTime * 14) * 2.2;
-  ball.x = p.x + p.facingX * (13 + strideBob);
-  ball.y = p.y + p.facingY * (13 + strideBob);
-  ball.z = 0;
+  steerTo(p, driveX, driveY, 0.96, ctx, dt);
+  p.action = 'dribble';
+  syncHeldBallDribble(p, ball, dt);
+}
+
+function stepOffBallOffense(
+  p: CourtPlayerState,
+  owner: CourtPlayerState | null,
+  ctx: BasketballAiContext,
+  dt: number,
+  timeSec: number,
+): void {
+  const tactic = p.team === 'home' ? ctx.homeTactic : ctx.awayTactic;
+
+  // If clearing arc, one teammate immediately flares outside the 3pt line as outlet!
+  if (ctx.needsClearArc) {
+    const outX = p.slotIndex === 0 ? HOOP_X : p.slotIndex === 1 ? 102 : COURT_W - 102;
+    const outY = p.slotIndex === 0 ? 316 : 265;
+    steerTo(p, outX, outY, 1.05, ctx, dt);
+    return;
+  }
+
+  // PICK & ROLL SCREENING LOGIC!
+  if (tactic === 'pick_roll' && p.data.role === 'BIG' && owner && owner.data.id !== p.data.id) {
+    const ownerDistHoop = Math.hypot(owner.x - HOOP_X, owner.y - HOOP_Y);
+    if (ownerDistHoop > 165) {
+      // Sprint up to set a physical screen beside ball-handler!
+      const screenX = owner.x + (owner.x > HOOP_X ? -32 : 32);
+      const screenY = owner.y - 22;
+      const distScreen = Math.hypot(screenX - p.x, screenY - p.y);
+      if (distScreen < 22) {
+        p.action = 'screen_set';
+        p.vx *= 0.6;
+        p.vy *= 0.6;
+        p.facingX = owner.x >= p.x ? 1 : -1;
+        // Apply physical screen stun to enemy defender brushing the screen!
+        const screenRad = p.team === 'home' && ctx.homeRelics.has('pick_roll_wall') ? 38 : 26;
+        for (const d of ctx.players) {
+          if (d.team !== p.team && d.cooldown <= 0 && Math.hypot(d.x - p.x, d.y - p.y) < screenRad) {
+            d.vx *= 0.15;
+            d.vy *= 0.15;
+            d.cooldown = 0.7;
+          }
+        }
+        return;
+      }
+      steerTo(p, screenX, screenY, 1.02, ctx, dt);
+      return;
+    } else {
+      // ROLL HARD TO THE RIM FOR ALLEY-OOP!
+      steerTo(p, HOOP_X + (p.x < HOOP_X ? -26 : 26), HOOP_Y + 56, 1.12, ctx, dt);
+      return;
+    }
+  }
+
+  // Tactical spacing spots!
+  let tx = HOOP_X;
+  let ty = 270;
+
+  if (tactic === 'iso_hero') {
+    // Clear out completely to opposite corners so star has massive ISO floor!
+    tx = p.slotIndex % 2 === 1 ? 66 : COURT_W - 66;
+    ty = 175 + Math.sin(timeSec * 1.5 + p.slotIndex) * 28;
+  } else if (tactic === 'splash_three') {
+    // 3-point perimeter orbit
+    const baseAng = p.slotIndex === 0 ? Math.PI * 0.5 : p.slotIndex === 1 ? Math.PI * 0.8 : Math.PI * 0.2;
+    const wave = Math.sin(timeSec * 1.9 + p.slotIndex * 2) * 0.18;
+    tx = HOOP_X + Math.cos(baseAng + wave) * (ARC_RADIUS + 20);
+    ty = Math.max(104, Math.min(COURT_H - 42, HOOP_Y + Math.sin(baseAng + wave) * (ARC_RADIUS + 20)));
+  } else {
+    // Balanced cut & slash motion!
+    const cutCycle = Math.sin(timeSec * 1.6 + p.slotIndex * 2.2);
+    if (p.data.role === 'BIG') {
+      tx = HOOP_X + Math.sin(timeSec * 1.3) * 62;
+      ty = HOOP_Y + 68 + cutCycle * 32;
+    } else if (p.slotIndex === 1) {
+      tx = 104 + Math.max(0, cutCycle) * 95;
+      ty = 225 - Math.max(0, cutCycle) * 90;
+    } else {
+      tx = COURT_W - 104 - Math.max(0, -cutCycle) * 95;
+      ty = 235 - Math.max(0, -cutCycle) * 90;
+    }
+  }
+
+  steerTo(p, tx, ty, 0.94, ctx, dt);
+}
+
+function stepDefenseAI(
+  p: CourtPlayerState,
+  owner: CourtPlayerState | null,
+  ctx: BasketballAiContext,
+  dt: number,
+): void {
+  const tactic = p.team === 'home' ? ctx.homeTactic : ctx.awayTactic;
+  const tacMeta = TACTIC_META[tactic];
+  const oppTeam = ctx.offenseTeam;
+  // Match up cleanly by slotIndex (PG guards PG, WING guards WING, BIG guards BIG)
+  const myMan =
+    ctx.players.find((o) => o.team === oppTeam && o.slotIndex === p.slotIndex) ??
+    owner ??
+    ctx.players.find((o) => o.team === oppTeam)!;
+
+  const guardingBall = owner && owner.data.id === myMan.data.id;
+
+  // Steal swipe attempt against ball-handler!
+  if (guardingBall && owner && p.cooldown <= 0 && !ctx.needsClearArc) {
+    const dist = Math.hypot(owner.x - p.x, owner.y - p.y);
+    if (dist < 28) {
+      const defStat = getEffectiveStat(p, 'def', ctx);
+      const spdStat = getEffectiveStat(owner, 'spd', ctx);
+      const stealProb =
+        (0.055 + Math.max(0, (defStat - spdStat) * 0.003)) *
+        tacMeta.defAggression *
+        (p.clutchBuffTimer > 0 ? 2.4 : 1);
+      if (Math.random() < stealProb * dt * 2.8) {
+        p.action = 'steal_swipe';
+        p.actionTimer = 0.28;
+        p.cooldown = 1.1;
+        ctx.onSteal(p, owner);
+        return;
+      }
+    }
+  }
+
+  let tx: number;
+  let ty: number;
+
+  if (guardingBall && owner) {
+    // Stay tightly between ball-handler and the hoop!
+    const ang = Math.atan2(owner.y - HOOP_Y, owner.x - HOOP_X);
+    const dist = Math.hypot(owner.x - HOOP_X, owner.y - HOOP_Y);
+    const gap = tactic === 'lockdown_d' ? 22 : 29;
+    tx = HOOP_X + Math.cos(ang) * Math.max(24, dist - gap);
+    ty = HOOP_Y + Math.sin(ang) * Math.max(24, dist - gap);
+  } else if (p.data.role === 'BIG' && (tactic === 'lockdown_d' || Math.hypot(myMan.x - HOOP_X, myMan.y - HOOP_Y) > 155)) {
+    // Rim Protector sags in the paint to swat drives!
+    tx = HOOP_X * 0.65 + myMan.x * 0.35;
+    ty = Math.min(185, HOOP_Y + 56 + (myMan.y - HOOP_Y) * 0.25);
+  } else {
+    // Help-side denial positioning between man and hoop
+    tx = myMan.x * 0.74 + HOOP_X * 0.26;
+    ty = myMan.y * 0.74 + HOOP_Y * 0.26;
+  }
+
+  steerTo(p, tx, ty, guardingBall ? 0.96 * Math.min(1.12, tacMeta.defAggression) : 0.9, ctx, dt);
+  p.facingX = (owner ? owner.x : myMan.x) >= p.x ? 1 : -1;
+}
+
+function syncHeldBallDribble(p: CourtPlayerState, ball: BallState, dt: number): void {
+  ball.dribblePhase += dt * 11;
+  const bounce = Math.abs(Math.sin(ball.dribblePhase));
+  ball.x = p.x + p.facingX * 14;
+  ball.y = p.y + 4;
+  ball.z = 4 + bounce * 26;
   ball.vx = p.vx;
   ball.vy = p.vy;
   ball.vz = 0;
-  ball.rotAngle += Math.hypot(p.vx, p.vy) * dt * 0.16;
 }
 
-function steerPlayerToward(
-  p: PitchPlayerState,
-  targetX: number,
-  targetY: number,
+function steerTo(
+  p: CourtPlayerState,
+  tx: number,
+  ty: number,
   speedScale: number,
-  ctx: AiContext,
+  ctx: BasketballAiContext,
   dt: number,
-  staminaDrainMult: number,
 ): void {
-  const dx = targetX - p.x;
-  const dy = targetY - p.y;
+  const dx = tx - p.x;
+  const dy = ty - p.y;
   const dist = Math.hypot(dx, dy);
-
-  const spdStat = getEffectiveStat(p, 'spd', ctx);
-  const maxSpeed = (118 + spdStat * 1.18) * speedScale;
+  const spd = getEffectiveStat(p, 'spd', ctx);
+  const maxSpd = (108 + spd * 1.05) * speedScale;
 
   if (dist > 4) {
     const nx = dx / dist;
     const ny = dy / dist;
-    const desiredSpeed = dist < 24 ? maxSpeed * (dist / 24) : maxSpeed;
-    const accel = 9.5;
-    p.vx += (nx * desiredSpeed - p.vx) * Math.min(1, accel * dt);
-    p.vy += (ny * desiredSpeed - p.vy) * Math.min(1, accel * dt);
-
-    p.facingX = nx;
+    const desired = dist < 24 ? maxSpd * (dist / 24) : maxSpd;
+    p.vx += (nx * desired - p.vx) * Math.min(1, 10 * dt);
+    p.vy += (ny * desired - p.vy) * Math.min(1, 10 * dt);
+    p.facingX = nx >= 0 ? 1 : -1;
     p.facingY = ny;
     p.action = 'run';
 
-    // Drain stamina subtly
-    let drain = 0.65 * staminaDrainMult * speedScale;
-    if (p.team === 'home' && ctx.homeOverdrive) drain = 0;
-    if (
-      p.team === 'home' &&
-      ctx.homeTactic === 'gegenpress' &&
-      ctx.homeRelics.has('gegenpress_engine')
-    ) {
-      drain *= 0.6;
-    }
-    p.stamina = Math.max(18, p.stamina - drain * dt);
+    const drain = p.team === 'home' && ctx.homeOverdrive ? 0 : 0.45 * speedScale;
+    p.stamina = Math.max(25, p.stamina - drain * dt);
 
-    // Spawn sprint afterimages during Overdrive or Super-Sub buff
-    if (
-      (p.subBuffTimer > 0 || (p.team === 'home' && ctx.homeOverdrive)) &&
-      Math.hypot(p.vx, p.vy) > 155 &&
-      Math.random() < 0.28
-    ) {
-      p.afterimages.push({
-        x: p.x,
-        y: p.y,
-        facingX: p.facingX,
-        action: p.action,
-        animFrame: Math.floor(p.animTime * 10) % 4,
-        alpha: 0.55,
-        color: p.subBuffTimer > 0 ? '#facc15' : '#ff6b35',
-      });
+    if ((p.team === 'home' && ctx.homeOverdrive) || isPlayerOnFire(p, ctx.homeRelics)) {
+      if (Math.random() < 0.24) {
+        p.afterimages.push({
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          facingX: p.facingX,
+          action: p.action,
+          alpha: 0.5,
+          color: isPlayerOnFire(p, ctx.homeRelics) ? '#ff4d2e' : '#facc15',
+        });
+      }
     }
   } else {
     p.vx *= Math.pow(0.8, dt * 60);
     p.vy *= Math.pow(0.8, dt * 60);
     p.action = 'idle';
-    p.stamina = Math.min(100, p.stamina + 2.2 * dt);
+    p.stamina = Math.min(100, p.stamina + 2.5 * dt);
   }
 
   p.x += p.vx * dt;
   p.y += p.vy * dt;
-  clampPlayerInPitch(p);
+  clampInCourt(p);
 }
 
-function clampPlayerInPitch(p: PitchPlayerState): void {
-  p.x = Math.max(14, Math.min(PITCH_W - 14, p.x));
-  p.y = Math.max(16, Math.min(PITCH_H - 16, p.y));
+function clampInCourt(p: CourtPlayerState): void {
+  p.x = Math.max(24, Math.min(COURT_W - 24, p.x));
+  p.y = Math.max(54, Math.min(COURT_H - 22, p.y));
 }

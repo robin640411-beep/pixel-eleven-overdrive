@@ -2,7 +2,6 @@ import { ALL_RELIC_IDS } from './data/relics';
 import { CUP_OPPONENTS, DRAFT_POOL, STARTER_CLUBS } from './data/roster';
 import type {
   ClubPreset,
-  FormationId,
   MatchResult,
   OpponentClub,
   PlayerData,
@@ -24,9 +23,7 @@ export interface RunHistoryEntry {
   opponentName: string;
   homeScore: number;
   awayScore: number;
-  decidedByPk: boolean;
-  pkHomeScore: number;
-  pkAwayScore: number;
+  wentOvertime: boolean;
   won: boolean;
   mvpName: string;
 }
@@ -37,10 +34,9 @@ export interface CupRunState {
   clubName: string;
   clubEnName: string;
   kit: TeamKit;
-  formation: FormationId;
   tactic: TacticStyle;
-  starters: PlayerData[]; // 7 players
-  bench: PlayerData[]; // 3 players
+  starters: PlayerData[]; // 3 players [PG, WING, BIG]
+  bench: PlayerData[]; // 2 players
   relics: RelicId[];
   currentRound: number; // 1..4
   history: RunHistoryEntry[];
@@ -64,7 +60,6 @@ export function createNewCupRun(clubPreset: ClubPreset): CupRunState {
     clubName: clubPreset.name,
     clubEnName: clubPreset.enName,
     kit: { ...clubPreset.kit },
-    formation: clubPreset.formation,
     tactic: clubPreset.tactic,
     starters: clubPreset.starters.map(clonePlayer),
     bench: clubPreset.bench.map(clonePlayer),
@@ -103,10 +98,9 @@ export function rollDraftOffers(run: CupRunState): {
     ...run.bench.map((p) => p.id),
   ]);
   const availablePlayers = DRAFT_POOL.filter((p) => !ownedIds.has(p.id));
-  // Bias later rounds toward legends!
   const weighted = shuffle(availablePlayers).sort((a, b) => {
     if (run.currentRound >= 2) {
-      return (b.rarity === 'legend' ? 1 : 0) - (a.rarity === 'legend' ? 1 : 0) + (Math.random() - 0.5) * 1.6;
+      return (b.rarity === 'legend' ? 1 : 0) - (a.rarity === 'legend' ? 1 : 0) + (Math.random() - 0.5) * 1.4;
     }
     return Math.random() - 0.5;
   });
@@ -128,9 +122,7 @@ export function applyMatchFinished(run: CupRunState, result: MatchResult): CupRu
     opponentName: opp.name,
     homeScore: result.homeScore,
     awayScore: result.awayScore,
-    decidedByPk: result.decidedByPk,
-    pkHomeScore: result.pkHomeScore,
-    pkAwayScore: result.pkAwayScore,
+    wentOvertime: result.wentOvertime,
     won,
     mvpName: result.mvpName,
   };
@@ -190,7 +182,7 @@ export function swapSquadSlots(
 
 export function completeDraftSelection(
   run: CupRunState,
-  pickedPlayer: PlayerData | null, // null means "train ace +6 all stats"
+  pickedPlayer: PlayerData | null,
   replaceTarget: { zone: 'starter' | 'bench'; index: number } | null,
   pickedRelic: RelicId,
 ): CupRunState {
@@ -204,21 +196,20 @@ export function completeDraftSelection(
       bench[replaceTarget.index] = clonePlayer(pickedPlayer);
     }
   } else {
-    // Ace training: boost top 2 outfield starters +6 stats!
-    const boosted = starters.map((p, idx) => {
-      if (idx === 0) return p;
-      return {
-        ...p,
+    // Street Hell Training: boost all 3 starters +5 all stats!
+    for (let i = 0; i < starters.length; i++) {
+      const s = starters[i].stats;
+      starters[i] = {
+        ...starters[i],
         stats: {
-          spd: Math.min(99, p.stats.spd + 4),
-          sho: Math.min(99, p.stats.sho + 4),
-          pas: Math.min(99, p.stats.pas + 4),
-          def: Math.min(99, p.stats.def + 4),
-          sta: Math.min(99, p.stats.sta + 4),
+          spd: Math.min(99, s.spd + 5),
+          sht: Math.min(99, s.sht + 5),
+          dnk: Math.min(99, s.dnk + 5),
+          pas: Math.min(99, s.pas + 5),
+          def: Math.min(99, s.def + 5),
         },
       };
-    });
-    starters.splice(0, starters.length, ...boosted);
+    }
   }
 
   return {

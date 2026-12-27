@@ -1252,6 +1252,75 @@ body,
   color: #fde047;
 }
 
+.halfcourt-board {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: repeating-linear-gradient(
+    90deg,
+    #b67b3e 0%,
+    #b67b3e 10%,
+    #a86f34 10%,
+    #a86f34 20%
+  );
+  border: 3px solid rgba(255, 255, 255, 0.88);
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.38);
+}
+
+.hc-paint {
+  position: absolute;
+  top: 0;
+  left: 34%;
+  width: 32%;
+  height: 46%;
+  background: rgba(30, 58, 138, 0.85);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-top: none;
+}
+
+.hc-hoop {
+  position: absolute;
+  top: 8%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  border: 3px solid #f97316;
+  border-radius: 50%;
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.7);
+}
+
+.hc-arc {
+  position: absolute;
+  top: -32%;
+  left: 12%;
+  width: 76%;
+  height: 102%;
+  border: 3px solid rgba(255, 255, 255, 0.82);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.bball-node {
+  min-width: 96px;
+  padding: 6px 8px;
+}
+
+.bball-bench-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.broadcast-stage.bball-desktop-stage {
+  width: min(100%, 920px);
+  aspect-ratio: 800 / 540;
+}
+
+.broadcast-stage.bball-portrait-stage {
+  aspect-ratio: 540 / 460;
+}
+
 button,
 .match-canvas {
   touch-action: manipulation;
@@ -1550,6 +1619,25 @@ button,
 
   .node-role {
     display: none;
+  }
+
+  .pitch-node.bball-node {
+    min-width: 78px;
+    padding: 4px 5px;
+  }
+
+  .pitch-node.bball-node .pixel-portrait {
+    width: 38px !important;
+    height: 38px !important;
+  }
+
+  .pitch-node.bball-node .node-name {
+    font-size: 11px;
+  }
+
+  .pitch-node.bball-node .node-role {
+    display: block;
+    font-size: 9px;
   }
 
   .tactic-row {

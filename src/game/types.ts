@@ -1,22 +1,22 @@
 export type SkillId =
-  | 'blaze_cannon'
-  | 'crescent_curve'
-  | 'phantom_slip'
-  | 'laser_thread'
-  | 'sky_thunder'
-  | 'iron_breaker'
-  | 'spider_reflex'
-  | 'impact_spark';
+  | 'ankle_breaker'
+  | 'meteor_dunk'
+  | 'sky_alley_oop'
+  | 'stepback_three'
+  | 'nolook_dime'
+  | 'chasedown_block'
+  | 'fadeaway_crown'
+  | 'titan_board';
 
 export type Archetype =
-  | 'striker'
+  | 'slasher'
+  | 'sharpshooter'
   | 'playmaker'
-  | 'winger'
-  | 'aerial'
-  | 'stopper'
-  | 'keeper';
+  | 'highflyer'
+  | 'rim_protector'
+  | 'iso_king';
 
-export type PlayerRole = 'GK' | 'DEF' | 'MID' | 'FWD';
+export type PlayerRole = 'PG' | 'WING' | 'BIG';
 
 export type HairStyle =
   | 'spiky'
@@ -25,38 +25,37 @@ export type HairStyle =
   | 'ponytail'
   | 'afro'
   | 'visor'
-  | 'slick'
-  | 'bob';
+  | 'dreads'
+  | 'slick';
 
-export type KitPattern = 'solid' | 'stripes' | 'hoops' | 'sash' | 'chevron';
+export type JerseyPattern = 'solid' | 'stripes' | 'trim' | 'sash' | 'flame';
 
-export type TacticStyle = 'tiki_taka' | 'gegenpress' | 'counter' | 'all_out';
+export type TacticStyle = 'pick_roll' | 'iso_hero' | 'splash_three' | 'lockdown_d';
 
-export type FormationId = '2-3-1' | '3-1-2' | '2-2-2' | '1-3-2';
-
-export type StadiumTheme =
-  | 'street_noon'
-  | 'neon_dusk'
-  | 'storm_night'
-  | 'starlight_final';
+export type CourtTheme =
+  | 'sunset_cage'
+  | 'neon_rooftop'
+  | 'harbor_storm'
+  | 'starlight_dome';
 
 export type TeamSide = 'home' | 'away';
 
 export interface PlayerStats {
-  spd: number; // 速度 1-99
-  sho: number; // 射術 1-99
-  pas: number; // 傳控 1-99
-  def: number; // 防守 1-99
-  sta: number; // 體能 1-99
+  spd: number; // 速度/運球 1-99
+  sht: number; // 投射/三分 1-99
+  dnk: number; // 扣籃/終結 1-99
+  pas: number; // 傳球/視野 1-99
+  def: number; // 防守/火鍋 1-99
 }
 
 export interface AppearanceGene {
   skin: string;
   hair: string;
   hairStyle: HairStyle;
-  accent: string;
-  boots: string;
+  accent: string; // headband/sleeve/visor color
+  shoes: string;
   number: number;
+  heightScale: number; // 0.94 (PG) .. 1.12 (BIG)
 }
 
 export interface PlayerData {
@@ -86,10 +85,8 @@ export interface TeamKit {
   primary: string;
   secondary: string;
   shorts: string;
-  socks: string;
-  gkPrimary: string;
-  gkSecondary: string;
-  pattern: KitPattern;
+  trim: string;
+  pattern: JerseyPattern;
 }
 
 export interface ClubPreset {
@@ -100,17 +97,16 @@ export interface ClubPreset {
   badgeColor: string;
   badgeAccent: string;
   kit: TeamKit;
-  formation: FormationId;
   tactic: TacticStyle;
-  starters: PlayerData[]; // length 7: index 0 is GK, 1..6 outfield
-  bench: PlayerData[]; // length 3
+  starters: PlayerData[]; // length 3: [PG, WING, BIG]
+  bench: PlayerData[]; // length 2
 }
 
 export interface OpponentClub {
   round: number; // 1..4
   stageName: string;
-  stadium: StadiumTheme;
-  stadiumName: string;
+  court: CourtTheme;
+  courtName: string;
   weatherLabel: string;
   name: string;
   enName: string;
@@ -118,25 +114,24 @@ export interface OpponentClub {
   styleNote: string;
   aceQuote: string;
   kit: TeamKit;
-  formation: FormationId;
   tactic: TacticStyle;
-  starters: PlayerData[];
+  starters: PlayerData[]; // length 3
   bench: PlayerData[];
 }
 
 export type RelicId =
-  | 'banana_physics'
-  | 'super_sub_flame'
-  | 'gegenpress_engine'
-  | 'golden_chemistry'
-  | 'keeper_counter_arm'
-  | 'stoppage_soul'
-  | 'phantom_first_touch'
-  | 'iron_wall_bonus'
-  | 'overdrive_capacitor'
-  | 'volley_masters'
-  | 'clutch_maestro'
-  | 'thunder_tackle';
+  | 'nba_jam_fire'
+  | 'lob_city_wires'
+  | 'splash_brothers'
+  | 'ankle_reaper'
+  | 'block_party'
+  | 'clutch_mamba'
+  | 'pick_roll_wall'
+  | 'glass_cleaner'
+  | 'zone_capacitor'
+  | 'bench_microwave'
+  | 'triangle_gold'
+  | 'buzzer_aura';
 
 export interface RelicDef {
   id: RelicId;
@@ -148,44 +143,29 @@ export interface RelicDef {
   description: string;
 }
 
-export interface FormationSlot {
-  index: number;
-  role: PlayerRole;
-  label: string;
-  x: number; // normalized 0..1 (left-to-right for home attacking right)
-  y: number; // normalized 0..1 (top-to-bottom)
-}
-
-export interface FormationDef {
-  id: FormationId;
-  name: string;
-  tagline: string;
-  slots: FormationSlot[]; // 7 slots, index 0 = GK
-  links: [number, number][]; // adjacency edges for chemistry links
-}
-
 export interface ChemistryLink {
   fromIndex: number;
   toIndex: number;
-  strength: 1 | 2; // 1 = good, 2 = golden link
+  strength: 1 | 2;
   label: string;
 }
 
 // ============================================================
-// Live Match Engine State Types
+// Live 3v3 Half-Court Engine State
 // ============================================================
 
 export type PlayerAction =
   | 'idle'
   | 'run'
   | 'dribble'
-  | 'kick_windup'
-  | 'kick_strike'
-  | 'slide_tackle'
-  | 'header_jump'
-  | 'gk_dive'
-  | 'celebrate'
-  | 'knockback';
+  | 'crossover'
+  | 'screen_set'
+  | 'jump_shot'
+  | 'dunk_flight'
+  | 'block_jump'
+  | 'steal_swipe'
+  | 'ankle_broken'
+  | 'celebrate';
 
 export interface BallTrailPoint {
   x: number;
@@ -196,6 +176,8 @@ export interface BallTrailPoint {
   alpha: number;
 }
 
+export type BallFlightMode = 'held' | 'pass' | 'alley_oop' | 'shot' | 'rebound' | 'loose';
+
 export interface BallState {
   x: number;
   y: number;
@@ -203,30 +185,36 @@ export interface BallState {
   vx: number;
   vy: number;
   vz: number;
-  spin: number; // lateral Magnus spin (-1..1+ scale)
   rotAngle: number;
   ownerId: string | null;
   lastTouchTeam: TeamSide;
   lastTouchPlayerId: string | null;
+  flightMode: BallFlightMode;
+  targetPlayerId: string | null;
+  shotValue: 2 | 3;
+  shotWillMake: boolean; // calculated with real physics + blockability!
+  shotShooterId: string | null;
   activeSkill: SkillId | null;
-  shotPower: number; // 0..1 for visuals
+  isOnFireBall: boolean;
+  isBuzzerShot: boolean;
+  dribblePhase: number;
   trail: BallTrailPoint[];
 }
 
 export interface Afterimage {
   x: number;
   y: number;
+  z: number;
   facingX: number;
   action: PlayerAction;
-  animFrame: number;
   alpha: number;
   color: string;
 }
 
-export interface PitchPlayerState {
+export interface CourtPlayerState {
   data: PlayerData;
   team: TeamSide;
-  slotIndex: number;
+  slotIndex: number; // 0=PG, 1=WING, 2=BIG
   x: number;
   y: number;
   z: number;
@@ -239,26 +227,33 @@ export interface PitchPlayerState {
   action: PlayerAction;
   actionTimer: number;
   animTime: number;
-  cooldown: number; // tackle/pass/steal recovery
+  cooldown: number;
   skillCooldown: number;
-  subBuffTimer: number; // >0 for super-sub aura
-  clutchBuffTimer: number; // >0 for tactical call glow
-  hasChemistryBonus: boolean;
+  streak: number; // 0..3+ (2=blue heat, 3+=ON FIRE!)
+  subBuffTimer: number;
+  clutchBuffTimer: number;
+  dunkTargetX: number;
+  dunkTargetY: number;
+  dunkStartX: number;
+  dunkStartY: number;
+  dunkProgress: number;
+  dunkSkill: SkillId | null;
   chemistryPartners: string[];
   afterimages: Afterimage[];
-  goalsScored: number;
+  points: number;
   assists: number;
-  saves: number;
-  tackles: number;
+  rebounds: number;
+  blocks: number;
+  steals: number;
 }
 
 export type ClutchOptionId =
-  | 'killer_through'
-  | 'power_shot'
-  | 'whipped_cross'
-  | 'double_press'
-  | 'offside_trap'
-  | 'keeper_rush';
+  | 'alley_oop'
+  | 'stepback_3'
+  | 'ankle_iso'
+  | 'rip_steal'
+  | 'close_out'
+  | 'block_party';
 
 export interface ClutchOption {
   id: ClutchOptionId;
@@ -271,10 +266,10 @@ export interface ClutchOption {
 
 export interface ClutchPrompt {
   id: number;
-  mode: 'attack' | 'defense';
+  mode: 'offense' | 'defense';
   headline: string;
   playerName: string;
-  timeRemaining: number; // real seconds
+  timeRemaining: number;
   duration: number;
   options: ClutchOption[];
 }
@@ -292,23 +287,24 @@ export interface CutInState {
   duration: number;
 }
 
-export interface GoalBannerState {
+export interface ScoreBannerState {
   active: boolean;
   scoringTeam: TeamSide;
   scorerName: string;
   scorerNickname: string;
-  assistName?: string;
-  minute: number;
+  pointsAdded: 2 | 3;
+  playType: 'DUNK' | 'ALLEY-OOP' | 'THREE' | 'SWISH' | 'BUZZER';
   skillUsed?: string;
+  isOnFire: boolean;
   timer: number;
   duration: number;
 }
 
 export interface CommentaryLine {
   id: number;
-  minute: number;
+  clockLabel: string;
   text: string;
-  tone: 'normal' | 'hype' | 'goal' | 'tactic' | 'save';
+  tone: 'normal' | 'hype' | 'score' | 'defense' | 'fire';
 }
 
 export interface ReplayPlayerSnap {
@@ -320,8 +316,8 @@ export interface ReplayPlayerSnap {
   facingX: number;
   action: PlayerAction;
   animTime: number;
+  onFire: boolean;
   subBuff: boolean;
-  clutchBuff: boolean;
 }
 
 export interface ReplayFrame {
@@ -330,50 +326,35 @@ export interface ReplayFrame {
   ballZ: number;
   ballRot: number;
   activeSkill: SkillId | null;
-  shotPower: number;
+  isOnFireBall: boolean;
+  rimFlex: number;
+  netSwing: number;
   players: ReplayPlayerSnap[];
-  netLeftOffsets: number[];
-  netRightOffsets: number[];
 }
 
 export type MatchPhase =
-  | 'kickoff'
+  | 'tipoff'
   | 'playing'
-  | 'goal_celebration'
+  | 'check_ball'
+  | 'score_celebration'
   | 'replay'
-  | 'halftime'
-  | 'pk_shootout'
+  | 'overtime_intro'
   | 'fulltime';
 
-export interface PkShotRecord {
-  team: TeamSide;
-  scored: boolean;
-  shooterName: string;
-}
-
-export interface PkShootoutState {
-  active: boolean;
-  round: number;
-  turn: TeamSide;
-  phase: 'choose' | 'kicking' | 'result';
-  homeScore: number;
-  awayScore: number;
-  history: PkShotRecord[];
-  currentShooterName: string;
-  currentKeeperName: string;
-  chosenDir: 'left' | 'center' | 'right' | null;
-  keeperDir: 'left' | 'center' | 'right' | null;
-  resultText: string;
-  timer: number;
-}
-
 export interface MatchStats {
-  homeShots: number;
-  awayShots: number;
-  homeShotsOnTarget: number;
-  awayShotsOnTarget: number;
-  homePossessionTicks: number;
-  awayPossessionTicks: number;
+  homeFgMade: number;
+  homeFgAtt: number;
+  home3Made: number;
+  home3Att: number;
+  homeDunks: number;
+  homeBlocks: number;
+  homeSteals: number;
+  awayFgMade: number;
+  awayFgAtt: number;
+  away3Made: number;
+  away3Att: number;
+  awayDunks: number;
+  awayBlocks: number;
   homeSkillsUsed: number;
   awaySkillsUsed: number;
   clutchSuccesses: number;
@@ -381,9 +362,12 @@ export interface MatchStats {
 
 export interface MatchHudState {
   phase: MatchPhase;
-  half: 1 | 2;
-  minute: number;
-  stoppageTime: number;
+  clockSec: number; // counts down from 150 to 0
+  shotClock: number; // 12s countdown
+  isOvertime: boolean;
+  targetScore: number;
+  offenseTeam: TeamSide;
+  needsClearArc: boolean;
   homeName: string;
   awayName: string;
   homeColor: string;
@@ -391,10 +375,9 @@ export interface MatchHudState {
   homeScore: number;
   awayScore: number;
   homeHype: number; // 0..100
-  overdriveTimer: number; // >0 active
+  overdriveTimer: number;
   homeTactic: TacticStyle;
   awayTactic: TacticStyle;
-  homeFormation: FormationId;
   speedMultiplier: 1 | 1.5 | 2;
   autoClutch: boolean;
   clutchPrompt: ClutchPrompt | null;
@@ -404,16 +387,16 @@ export interface MatchHudState {
     name: string;
     role: PlayerRole;
     stamina: number;
-    goals: number;
+    points: number;
+    streak: number;
     subBuff: boolean;
   }>;
   homeBench: PlayerData[];
   subsUsed: number;
   maxSubs: number;
   stats: MatchStats;
-  pk: PkShootoutState | null;
   isReplaying: boolean;
-  stadiumName: string;
+  courtName: string;
   weatherLabel: string;
   mvpName: string;
   winner: TeamSide | null;
@@ -423,11 +406,9 @@ export interface MatchResult {
   winner: TeamSide;
   homeScore: number;
   awayScore: number;
-  decidedByPk: boolean;
-  pkHomeScore: number;
-  pkAwayScore: number;
+  wentOvertime: boolean;
   mvpPlayerId: string;
   mvpName: string;
   stats: MatchStats;
-  scorerSummary: Array<{ name: string; team: TeamSide; minute: number; skill?: string }>;
+  highlights: Array<{ text: string; team: TeamSide }>;
 }

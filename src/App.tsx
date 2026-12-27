@@ -15,7 +15,7 @@ import {
 } from './game/runState';
 import type { ClubPreset, MatchResult, PlayerData, RelicId } from './game/types';
 
-const STORAGE_KEY = 'pixel_eleven_championships_v1';
+const STORAGE_KEY = 'street_hoops_3v3_championships_v1';
 
 function loadChamps(): number {
   try {
@@ -46,18 +46,15 @@ export const App: React.FC = () => {
       awayName: opp.name,
       homeKit: run.kit,
       awayKit: opp.kit,
-      homeFormation: run.formation,
-      awayFormation: opp.formation,
       homeTactic: run.tactic,
       awayTactic: opp.tactic,
       homeStarters: run.starters,
       homeBench: run.bench,
       awayStarters: opp.starters,
       homeRelics: run.relics,
-      stadium: opp.stadium,
-      stadiumName: opp.stadiumName,
+      court: opp.court,
+      courtName: opp.courtName,
       weatherLabel: opp.weatherLabel,
-      allowPenaltyShootout: true,
     };
   }, [run]);
 
@@ -70,7 +67,7 @@ export const App: React.FC = () => {
       try {
         localStorage.setItem(STORAGE_KEY, String(updated));
       } catch {
-        // ignore storage errors
+        // ignore storage error
       }
     }
     setRun(next);
@@ -99,7 +96,6 @@ export const App: React.FC = () => {
     return (
       <LockerRoom
         run={run}
-        onChangeFormation={(formation) => setRun({ ...run, formation })}
         onChangeTactic={(tactic) => setRun({ ...run, tactic })}
         onSwapSlot={(from, to) => setRun(swapSquadSlots(run, from, to))}
         onKickoff={() => setRun({ ...run, screen: 'match' })}

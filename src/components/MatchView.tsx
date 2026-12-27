@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { SoundEngine } from '../audio/soundEngine';
-import { PITCH_W } from '../engine/constants';
+import { HOOP_X, HOOP_Y } from '../engine/constants';
 import { MatchEngine, type MatchConfig } from '../engine/matchEngine';
 import { SKILL_META, TACTIC_META } from '../game/data/formations';
 import type {
@@ -20,6 +20,14 @@ interface MatchViewProps {
 function detectMobilePortrait(): boolean {
   if (typeof window === 'undefined') return false;
   return window.innerWidth <= 768 && window.innerHeight > window.innerWidth;
+}
+
+function formatClock(sec: number, isOT: boolean): string {
+  if (isOT) return '黃金加時';
+  const s = Math.max(0, Math.ceil(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${rem.toString().padStart(2, '0')}`;
 }
 
 export const MatchView: React.FC<MatchViewProps> = ({
@@ -49,7 +57,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
   useEffect(() => {
     const engine = new MatchEngine(config);
-    const renderer = new MatchRenderer(config.stadium, config.homeKit, config.awayKit);
+    const renderer = new MatchRenderer(config.court, config.homeKit, config.awayKit);
     const sound = new SoundEngine();
 
     engineRef.current = engine;
@@ -70,16 +78,17 @@ export const MatchView: React.FC<MatchViewProps> = ({
       sound.handleEvents(events);
       sound.setOverdriveMode(engine.overdriveTimer > 0);
 
-      const goalDist = Math.min(engine.ball.x, PITCH_W - engine.ball.x);
-      const danger = Math.max(0, 1 - goalDist / 260) + (engine.overdriveTimer > 0 ? 0.35 : 0);
+      const distHoop = Math.hypot(engine.ball.x - HOOP_X, engine.ball.y - HOOP_Y);
+      const danger =
+        Math.max(0, 1 - distHoop / 230) +
+        (engine.overdriveTimer > 0 ? 0.35 : 0) +
+        (engine.shotClock <= 3 ? 0.25 : 0);
       sound.updateCrowdExcitement(danger);
 
       const canvas = canvasRef.current;
       if (canvas) {
         const ctx = canvas.getContext('2d');
-        if (ctx) {
-          renderer.render(ctx, engine, dt);
-        }
+        if (ctx) renderer.render(ctx, engine, dt);
       }
 
       hudSyncAcc += dt;
@@ -97,14 +106,13 @@ export const MatchView: React.FC<MatchViewProps> = ({
       sound.unlock();
       sound.startBgm();
       const key = e.key.toLowerCase();
-      if (key === '1') engine.setTactic('tiki_taka');
-      else if (key === '2') engine.setTactic('gegenpress');
-      else if (key === '3') engine.setTactic('counter');
-      else if (key === '4') engine.setTactic('all_out');
+      if (key === '1') engine.setTactic('pick_roll');
+      else if (key === '2') engine.setTactic('iso_hero');
+      else if (key === '3') engine.setTactic('splash_three');
+      else if (key === '4') engine.setTactic('lockdown_d');
       else if (key === ' ') {
         e.preventDefault();
         if (engine.phase === 'replay') engine.skipReplay();
-        else if (engine.phase === 'halftime') engine.continueSecondHalf();
         else engine.triggerOverdrive();
       } else if (engine.clutchPrompt) {
         if (key === 'q' && engine.clutchPrompt.options[0]) {
@@ -197,8 +205,6 @@ export const MatchView: React.FC<MatchViewProps> = ({
   };
 
   const latestComment = hud?.commentary[0];
-  const possTotal = (hud?.stats.homePossessionTicks ?? 1) + (hud?.stats.awayPossessionTicks ?? 1);
-  const homePossPct = Math.round(((hud?.stats.homePossessionTicks ?? 1) / possTotal) * 100);
 
   const renderClutchPanel = (embedded: boolean) =>
     hud?.clutchPrompt ? (
@@ -241,101 +247,41 @@ export const MatchView: React.FC<MatchViewProps> = ({
       </div>
     ) : null;
 
-  const renderPkPanel = (embedded: boolean) =>
-    hud?.phase === 'pk_shootout' && hud.pk ? (
-      <div className={`px-panel ${embedded ? 'pk-mobile-sheet' : 'pk-dock'}`}>
-        <div className="panel-eyebrow">
-          PIXEL PENALTY SHOOTOUT・第 {hud.pk.round} 輪
-        </div>
-        <div style={{ fontSize: 17, fontWeight: 900 }}>
-          {hud.homeName} {hud.pk.homeScore} : {hud.pk.awayScore} {hud.awayName}
-        </div>
-        <div className="pk-dots">
-          <span>
-            主：
-            {hud.pk.history
-              .filter((h) => h.team === 'home')
-              .map((h, i) => (
-                <span key={i}>{h.scored ? '🟢' : '🔴'}</span>
-              ))}
-          </span>
-          <span>
-            客：
-            {hud.pk.history
-              .filter((h) => h.team === 'away')
-              .map((h, i) => (
-                <span key={i}>{h.scored ? '🟢' : '🔴'}</span>
-              ))}
-          </span>
-        </div>
-
-        {hud.pk.phase === 'choose' ? (
-          <>
-            <div style={{ marginBottom: 8, fontSize: 13, color: '#fde047', fontWeight: 800 }}>
-              {hud.pk.turn === 'home'
-                ? `⚽ 主罰（${hud.pk.currentShooterName}）— 選擇射門方向！`
-                : `🧤 守門（${hud.pk.currentKeeperName}）— 預判撲救方向！`}
-            </div>
-            <div className="pk-buttons">
-              <button
-                className="px-btn px-btn-primary"
-                onClick={() => engineRef.current?.choosePkDirection('left')}
-              >
-                ↖ 左角
-              </button>
-              <button
-                className="px-btn px-btn-gold"
-                onClick={() => engineRef.current?.choosePkDirection('center')}
-              >
-                ↑ 中路
-              </button>
-              <button
-                className="px-btn px-btn-primary"
-                onClick={() => engineRef.current?.choosePkDirection('right')}
-              >
-                ↗ 右角
-              </button>
-            </div>
-          </>
-        ) : (
-          <div style={{ fontSize: 15, fontWeight: 900, color: '#facc15', padding: 8 }}>
-            {hud.pk.resultText || '助跑起腳！！'}
-          </div>
-        )}
-      </div>
-    ) : null;
-
   return (
     <div
       className={`match-shell ${isMobilePortrait ? 'is-mobile-portrait' : ''}`}
       onPointerDown={unlockAudio}
       onTouchStart={unlockAudio}
     >
-      {/* Mobile Portrait Dedicated Top Bar (keeps 100% of pitch canvas unobstructed!) */}
+      {/* Mobile Portrait Dedicated Top Scoreboard (100% unobstructed court!) */}
       {isMobilePortrait && hud && (
         <div className="mobile-match-topbar px-panel">
           <div className="mobile-score-row">
             <div className="mobile-team-pill">
               <span className="sb-swatch" style={{ background: hud.homeColor }} />
-              <span className="mobile-team-name">{hud.homeName}</span>
+              <span className="mobile-team-name">
+                {hud.offenseTeam === 'home' ? '🏀' : ''}
+                {hud.homeName}
+              </span>
             </div>
             <div className="mobile-score-center">
               <span className="mobile-score-num">
                 {hud.homeScore}-{hud.awayScore}
               </span>
               <span className="mobile-clock">
-                {hud.phase === 'pk_shootout'
-                  ? 'PK'
-                  : `${hud.half === 1 ? '上' : '下'} ${hud.minute}'`}
+                {formatClock(hud.clockSec, hud.isOvertime)} ・ {hud.shotClock}s
               </span>
             </div>
             <div className="mobile-team-pill away">
-              <span className="mobile-team-name">{hud.awayName}</span>
+              <span className="mobile-team-name">
+                {hud.awayName}
+                {hud.offenseTeam === 'away' ? '🏀' : ''}
+              </span>
               <span className="sb-swatch" style={{ background: hud.awayColor }} />
             </div>
           </div>
           <div className="mobile-tools-row">
-            <span className="mobile-stadium-tag">{hud.weatherLabel}</span>
+            <span className="mobile-stadium-tag">搶 {hud.targetScore} 分 ・ {hud.weatherLabel}</span>
             <div className="mobile-tool-btns">
               <button className="px-btn px-btn-mini" onClick={handleCycleSpeed}>
                 ⏩{hud.speedMultiplier}x
@@ -357,12 +303,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
         </div>
       )}
 
-      {/* Main Broadcast Pitch Stage */}
-      <div className={`broadcast-stage ${isMobilePortrait ? 'portrait-stage' : ''}`}>
+      {/* Main Broadcast Half-Court Stage */}
+      <div className={`broadcast-stage ${isMobilePortrait ? 'portrait-stage bball-portrait-stage' : 'bball-desktop-stage'}`}>
         <canvas
           ref={canvasRef}
-          width={isMobilePortrait ? 640 : 960}
-          height={isMobilePortrait ? 480 : 540}
+          width={isMobilePortrait ? 540 : 800}
+          height={isMobilePortrait ? 460 : 540}
           className="match-canvas"
           onClick={handleCanvasClick}
         />
@@ -371,25 +317,32 @@ export const MatchView: React.FC<MatchViewProps> = ({
         {!isMobilePortrait && hud && (
           <>
             <div className="stage-top-left-meta">
-              🏟️ {hud.stadiumName} ・ {hud.weatherLabel}
+              🏀 {hud.courtName} ・ 搶 {hud.targetScore} 分制
             </div>
 
             <div className="scorebug">
               <div className="sb-team">
                 <span className="sb-swatch" style={{ background: hud.homeColor }} />
-                <span>{hud.homeName}</span>
+                <span>
+                  {hud.offenseTeam === 'home' ? '🏀 ' : ''}
+                  {hud.homeName}
+                </span>
               </div>
               <div className="sb-score">
                 {hud.homeScore} - {hud.awayScore}
               </div>
               <div className="sb-team">
-                <span>{hud.awayName}</span>
+                <span>
+                  {hud.awayName}
+                  {hud.offenseTeam === 'away' ? ' 🏀' : ''}
+                </span>
                 <span className="sb-swatch" style={{ background: hud.awayColor }} />
               </div>
               <div className="sb-clock">
-                {hud.phase === 'pk_shootout'
-                  ? 'PK大戰'
-                  : `${hud.half === 1 ? '1H' : '2H'} ${hud.minute}'`}
+                {formatClock(hud.clockSec, hud.isOvertime)}
+                <span style={{ color: hud.shotClock <= 3 ? '#ff4d2e' : '#facc15', marginLeft: 6 }}>
+                  {hud.shotClock}s
+                </span>
               </div>
             </div>
 
@@ -400,7 +353,6 @@ export const MatchView: React.FC<MatchViewProps> = ({
               <button
                 className={`px-btn px-btn-mini ${hud.autoClutch ? 'active' : ''}`}
                 onClick={handleToggleAutoClutch}
-                title="切換是否自動執行子彈時間指令"
               >
                 {hud.autoClutch ? '自動指揮' : '手動子彈時間'}
               </button>
@@ -414,58 +366,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
             {latestComment && hud.phase !== 'fulltime' && (
               <div className={`commentary-ticker tone-${latestComment.tone}`}>
-                {latestComment.minute}&apos; {latestComment.text}
+                [{latestComment.clockLabel}] {latestComment.text}
               </div>
             )}
 
             {renderClutchPanel(false)}
-            {renderPkPanel(false)}
           </>
-        )}
-
-        {/* Halftime Modal */}
-        {hud?.phase === 'halftime' && (
-          <div className="stage-modal">
-            <div className="px-panel stage-modal-card">
-              <div className="panel-eyebrow">HALF TIME・中場休息</div>
-              <h2 className="modal-score-heading">
-                {hud.homeName} {hud.homeScore} : {hud.awayScore} {hud.awayName}
-              </h2>
-              <div className="stats-summary-grid">
-                <div className="stat-box">
-                  <small>控球率</small>
-                  <strong>
-                    {homePossPct}% / {100 - homePossPct}%
-                  </strong>
-                </div>
-                <div className="stat-box">
-                  <small>射門次數</small>
-                  <strong>
-                    {hud.stats.homeShots} / {hud.stats.awayShots}
-                  </strong>
-                </div>
-                <div className="stat-box">
-                  <small>必殺施放</small>
-                  <strong>
-                    {hud.stats.homeSkillsUsed} / {hud.stats.awaySkillsUsed}
-                  </strong>
-                </div>
-              </div>
-              <p className="modal-subtext">
-                全隊體力已略微恢復！可在下方替補席換上奇兵，或直接開踢下半場。
-              </p>
-              <button
-                className="px-btn px-btn-gold"
-                style={{ width: '100%' }}
-                onClick={() => {
-                  engineRef.current?.continueSecondHalf();
-                  if (engineRef.current) setHud(engineRef.current.getHudState());
-                }}
-              >
-                ⚽ 下半場開球！
-              </button>
-            </div>
-          </div>
         )}
 
         {/* Fulltime Summary Overlay */}
@@ -473,17 +379,15 @@ export const MatchView: React.FC<MatchViewProps> = ({
           <div className="stage-modal">
             <div className="px-panel stage-modal-card">
               <div className="panel-eyebrow">
-                {hud.winner === 'home' ? 'VICTORY!! 全場勝利！' : 'FULL TIME・惜敗止步'}
+                {hud.winner === 'home' ? 'GAME OVER!! 制霸全場！' : 'GAME OVER・惜敗止步'}
               </div>
               <h2
                 className="modal-score-heading"
                 style={{ color: hud.winner === 'home' ? '#facc15' : '#fb7185' }}
               >
                 {hud.homeScore} : {hud.awayScore}
-                {hud.pk && (
-                  <span style={{ fontSize: 15, marginLeft: 8, color: '#38bdf8' }}>
-                    (PK {hud.pk.homeScore}:{hud.pk.awayScore})
-                  </span>
+                {hud.isOvertime && (
+                  <span style={{ fontSize: 14, marginLeft: 8, color: '#38bdf8' }}>(黃金加時)</span>
                 )}
               </h2>
               <div style={{ fontSize: 13, color: '#fde68a', marginBottom: 8 }}>
@@ -492,22 +396,22 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
               <div className="stats-summary-grid">
                 <div className="stat-box">
-                  <small>射門(射正)</small>
+                  <small>投籃命中</small>
                   <strong>
-                    {hud.stats.homeShots}({hud.stats.homeShotsOnTarget}) - {hud.stats.awayShots}(
-                    {hud.stats.awayShotsOnTarget})
+                    {hud.stats.homeFgMade}/{hud.stats.homeFgAtt} vs {hud.stats.awayFgMade}/
+                    {hud.stats.awayFgAtt}
                   </strong>
                 </div>
                 <div className="stat-box">
-                  <small>控球率</small>
+                  <small>三分 / 暴扣</small>
                   <strong>
-                    {homePossPct}% - {100 - homePossPct}%
+                    {hud.stats.home3Made}顆 / {hud.stats.homeDunks}扣
                   </strong>
                 </div>
                 <div className="stat-box">
-                  <small>必殺/神指揮</small>
+                  <small>火鍋 / 必殺</small>
                   <strong>
-                    {hud.stats.homeSkillsUsed} / {hud.stats.clutchSuccesses}
+                    {hud.stats.homeBlocks}帽 / {hud.stats.homeSkillsUsed}技
                   </strong>
                 </div>
               </div>
@@ -519,30 +423,27 @@ export const MatchView: React.FC<MatchViewProps> = ({
                   if (engineRef.current) onFinishMatch(engineRef.current.getMatchResult());
                 }}
               >
-                {hud.winner === 'home' ? '🎁 前往賽後球星＆徽章選秀 →' : '查看本屆戰績回顧 →'}
+                {hud.winner === 'home' ? '🎁 前往賽後傳奇球星＆徽章選秀 →' : '查看本屆街球戰績 →'}
               </button>
             </div>
           </div>
         )}
       </div>
 
-      {/* Mobile Portrait Live Commentary Bar below pitch */}
+      {/* Mobile Portrait Live Commentary Bar */}
       {isMobilePortrait && latestComment && hud?.phase !== 'fulltime' && (
         <div className={`mobile-commentary-bar tone-${latestComment.tone}`}>
-          {latestComment.minute}&apos; {latestComment.text}
+          [{latestComment.clockLabel}] {latestComment.text}
         </div>
       )}
 
-      {/* Mobile Portrait Thumb Zone: Clutch / PK replaces Coach Dock seamlessly! */}
+      {/* Mobile Portrait Thumb Zone: Clutch replaces Coach Dock seamlessly */}
       {isMobilePortrait && hud?.clutchPrompt ? (
         renderClutchPanel(true)
-      ) : isMobilePortrait && hud?.phase === 'pk_shootout' ? (
-        renderPkPanel(true)
       ) : (
-        /* Touchline Coach Control Dock */
         hud && (
           <div className="px-panel coach-dock">
-            {/* 4 Instant Tactics */}
+            {/* 4 Instant 3v3 Basketball Tactics */}
             <div className="dock-tactics">
               {(Object.keys(TACTIC_META) as TacticStyle[]).map((tid) => {
                 const t = TACTIC_META[tid];
@@ -563,7 +464,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
               })}
             </div>
 
-            {/* Hype Gauge & OVERDRIVE */}
+            {/* Hype Gauge & ZONE OVERDRIVE */}
             <div className="dock-overdrive">
               <div
                 style={{
@@ -573,7 +474,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                   fontWeight: 800,
                 }}
               >
-                <span>🔥 熱血氣勢 HYPE</span>
+                <span>🔥 熱血氣勢 ZONE</span>
                 <span style={{ color: '#facc15' }}>
                   {hud.overdriveTimer > 0 ? `覺醒中 ${hud.overdriveTimer}s` : `${hud.homeHype}%`}
                 </span>
@@ -592,18 +493,18 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 onClick={handleOverdrive}
               >
                 {hud.overdriveTimer > 0
-                  ? '⚡ 全隊覺醒暴走中！'
+                  ? '🔥 全隊 ZONE 燃燒中！'
                   : hud.homeHype >= 100
-                    ? '⚡ 點擊引爆 OVERDRIVE！'
-                    : '進攻與神指揮蓄能中…'}
+                    ? '🔥 引爆 ZONE OVERDRIVE！'
+                    : '暴扣・三分・火鍋蓄能中…'}
               </button>
             </div>
 
-            {/* Super-Sub Quick Strip */}
+            {/* Sixth-Man Quick Sub Strip */}
             <div className="dock-subs">
               <div className="dock-sub-title">
-                🔄 奇兵換人 ({hud.subsUsed}/{hud.maxSubs})
-                {selectedBenchIdx !== null ? '：點選要換下的先發' : ''}
+                🔄 第六人換人 ({hud.subsUsed}/{hud.maxSubs})
+                {selectedBenchIdx !== null ? '：點選要換下的球員' : ''}
               </div>
               <div className="dock-sub-row">
                 {hud.homeBench.map((bp, idx) => (
@@ -628,18 +529,16 @@ export const MatchView: React.FC<MatchViewProps> = ({
               </div>
               {selectedBenchIdx !== null && (
                 <div className="dock-sub-row">
-                  {hud.homeStarters
-                    .filter((s) => s.role !== 'GK')
-                    .map((st) => (
-                      <button
-                        key={st.id}
-                        className="sub-chip"
-                        style={{ borderColor: st.stamina < 55 ? '#ef4444' : '#38bdf8' }}
-                        onClick={() => handleSubOut(st.id)}
-                      >
-                        換下 {st.name} ({st.stamina}%)
-                      </button>
-                    ))}
+                  {hud.homeStarters.map((st) => (
+                    <button
+                      key={st.id}
+                      className="sub-chip"
+                      style={{ borderColor: st.streak >= 2 ? '#ff4d2e' : '#38bdf8' }}
+                      onClick={() => handleSubOut(st.id)}
+                    >
+                      換下 {st.name} ({st.points}分{st.streak >= 2 ? '🔥' : ''})
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
