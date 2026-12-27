@@ -1432,7 +1432,7 @@ body,
 
 .gallery-category-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -1522,6 +1522,11 @@ body,
 }
 
 @media (max-width: 768px) {
+  .gallery-category-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
   .gallery-preview-row {
     grid-template-columns: 1fr;
   }

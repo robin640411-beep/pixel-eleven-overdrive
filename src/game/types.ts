@@ -219,8 +219,9 @@ export interface BallState {
   isBuzzerShot: boolean;
   dribblePhase: number;
   trail: BallTrailPoint[];
-  // Custom 30 Three-Point Flight & 40 Crossover Trick Fields
+  // Custom 30 Three-Point, 40 Crossover & 20 Pass Choreography Fields
   activeThreeId?: number | null;
+  activePassId?: number | null;
   shotStartX?: number;
   shotStartY?: number;
   shotStartZ?: number;
@@ -290,6 +291,8 @@ export interface CourtPlayerState {
   threeReleaseProgress: number;
   threeOriginX: number;
   threeOriginY: number;
+  activePassReleaseId: number | null;
+  passReleaseProgress: number;
   chemistryPartners: string[];
   afterimages: Afterimage[];
   points: number;

@@ -22,6 +22,13 @@ import {
 } from '../engine/dunkCatalog';
 import { loadUnlockedDunkIds } from '../engine/matchEngine';
 import {
+  evaluatePasserPose,
+  evaluatePassFlight,
+  loadUnlockedPassIds,
+  PASS_CATALOG,
+  type PassMoveDef,
+} from '../engine/passCatalog';
+import {
   evaluateThreeFlight,
   evaluateThreeShooterPose,
   loadUnlockedThreeIds,
@@ -36,7 +43,7 @@ interface DunkGalleryModalProps {
   onClose: () => void;
 }
 
-type MoveCategory = 'dunk' | 'crossover' | 'three';
+type MoveCategory = 'dunk' | 'crossover' | 'three' | 'pass';
 
 const TIER_COLORS: Record<DunkTier, { label: string; color: string }> = {
   street: { label: 'STREET 街頭', color: '#38bdf8' },
@@ -51,13 +58,16 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
   const [selectedDunk, setSelectedDunk] = useState<DunkMoveDef>(DUNK_CATALOG[99]);
   const [selectedCross, setSelectedCross] = useState<CrossoverMoveDef>(CROSSOVER_CATALOG[39]);
   const [selectedThree, setSelectedThree] = useState<ThreeMoveDef>(THREE_CATALOG[29]);
+  const [selectedPass, setSelectedPass] = useState<PassMoveDef>(PASS_CATALOG[19]);
   const [replayNonce, setReplayNonce] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const unlockedDunks = useMemo(() => new Set(loadUnlockedDunkIds()), []);
   const unlockedCrosses = useMemo(() => new Set(loadUnlockedCrossoverIds()), []);
   const unlockedThrees = useMemo(() => new Set(loadUnlockedThreeIds()), []);
-  const totalUnlocked = unlockedDunks.size + unlockedCrosses.size + unlockedThrees.size;
+  const unlockedPasses = useMemo(() => new Set(loadUnlockedPassIds()), []);
+  const totalUnlocked =
+    unlockedDunks.size + unlockedCrosses.size + unlockedThrees.size + unlockedPasses.size;
 
   const visibleItems = useMemo(() => {
     if (category === 'dunk') {
@@ -68,7 +78,10 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
         ? CROSSOVER_CATALOG
         : CROSSOVER_CATALOG.filter((m) => m.tier === filter);
     }
-    return filter === 'all' ? THREE_CATALOG : THREE_CATALOG.filter((m) => m.tier === filter);
+    if (category === 'three') {
+      return filter === 'all' ? THREE_CATALOG : THREE_CATALOG.filter((m) => m.tier === filter);
+    }
+    return filter === 'all' ? PASS_CATALOG : PASS_CATALOG.filter((m) => m.tier === filter);
   }, [category, filter]);
 
   // Unified 60fps NBA Jam Horizontal Side-View Lab for ALL 170 moves (100 Dunks + 40 Crossovers + 30 Threes)!
@@ -87,6 +100,7 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
     let last = performance.now();
     let cycleT = 0;
     let impacted = false;
+    let bounceSparked = false;
     let rimFlex = 0;
     let rimVel = 0;
     let netSwing = 0;
@@ -211,15 +225,23 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
           ctx.fillStyle = '#020617';
           ctx.fillRect(0, 62, W, 16);
           ctx.fillStyle =
-            category === 'dunk' ? '#facc15' : category === 'crossover' ? '#22d3ee' : '#e879f9';
+            category === 'dunk'
+              ? '#facc15'
+              : category === 'crossover'
+                ? '#22d3ee'
+                : category === 'three'
+                  ? '#e879f9'
+                  : '#34d399';
           ctx.font = 'bold 9px monospace';
           const activeLabel =
             category === 'dunk'
               ? `${selectedDunk.code} ${selectedDunk.enName}`
               : category === 'crossover'
                 ? `${selectedCross.code} ${selectedCross.enName}`
-                : `${selectedThree.code} ${selectedThree.enName}`;
-          ctx.fillText(`★ NBA JAM 170-MOVES LAB ★  ${activeLabel}  ★  BOOMSHAKALAKA!! ★`, 14, 73);
+                : category === 'three'
+                  ? `${selectedThree.code} ${selectedThree.enName}`
+                  : `${selectedPass.code} ${selectedPass.enName}`;
+          ctx.fillText(`★ NBA JAM 190-MOVES LAB ★  ${activeLabel}  ★  BOOMSHAKALAKA!! ★`, 14, 73);
 
           const sx = (Math.random() - 0.5) * shake * shake * 12;
           const sy = (Math.random() - 0.5) * shake * shake * 10;
@@ -623,7 +645,7 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
           // ==================================================
           // MODE 3: 30 OUTRAGEOUS THREE-POINTERS LAB!
           // ==================================================
-          else {
+          else if (category === 'three') {
             const SHOOT_X = 710;
             const SHOOT_Y = 200;
             const relDur = selectedThree.releaseDuration;
@@ -745,6 +767,187 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
             }
           }
 
+          // ==================================================
+          // MODE 4: 20 GODLIKE PASSES 3-PLAYER SHOWCASE!
+          // ==================================================
+          else {
+            const PASSER_X = 682;
+            const PASSER_Y = 214;
+            const DEF_X = 816;
+            const DEF_Y = 200;
+            const RECV_X = 948;
+            const RECV_Y = 186;
+
+            const relDur = selectedPass.releaseDuration;
+            const flDur = selectedPass.flightDuration * 1.45; // cinematic pace so bounce/banana/portal shines!
+            const releaseAt = relDur * 0.4;
+            const totalCycle = releaseAt + flDur + 0.95;
+            if (cycleT > totalCycle) {
+              cycleT = 0;
+              impacted = false;
+              bounceSparked = false;
+              trail = [];
+            }
+
+            const relT = Math.min(1, cycleT / relDur);
+            const pPose = evaluatePasserPose(selectedPass, relT, 1);
+
+            // Defender in middle gets completely fooled!
+            const fooled = cycleT > releaseAt + flDur * 0.45;
+            drawChar(
+              ctx,
+              defenderSprites,
+              fooled ? 'broken' : 'idle',
+              fooled ? 'shocked' : 'normal',
+              DEF_X,
+              DEF_Y,
+              0,
+              fooled ? -0.25 : 0,
+              1,
+              -1,
+              null,
+            );
+
+            // Passer (KAI "FLASH")
+            drawChar(
+              ctx,
+              shooterSprites,
+              cycleT < relDur ? 'crossover' : 'idle',
+              'hype',
+              PASSER_X,
+              PASSER_Y,
+              cycleT < relDur ? pPose.z : 0,
+              cycleT < relDur ? pPose.bodyRotation : 0,
+              cycleT < relDur ? pPose.spinScaleX : 1,
+              pPose.facingFlip ? -1 : 1,
+              selectedPass.trailColor,
+            );
+            if (cycleT < relDur && pPose.showElbowRing) {
+              ctx.strokeStyle = '#facc15';
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.arc(PASSER_X + 12, PASSER_Y - pPose.z * 0.72 - 18, 18, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            if (cycleT < relDur && pPose.showSpinVortex) {
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 2;
+              const cy = PASSER_Y - pPose.z * 0.72 - 18;
+              for (let i = 0; i < 3; i++) {
+                ctx.beginPath();
+                ctx.ellipse(PASSER_X, cy - 10 + i * 12, 22 - i * 4, 5, 0, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+            }
+
+            // Receiver (MAYA "SPARK") catching & celebrating!
+            const caught = cycleT >= releaseAt + flDur;
+            const catchHop = caught
+              ? Math.sin(Math.min(1, (cycleT - (releaseAt + flDur)) / 0.45) * Math.PI) * 24
+              : 0;
+            drawChar(
+              ctx,
+              dunkerSprites,
+              caught ? 'celebrate' : 'idle',
+              'hype',
+              RECV_X,
+              RECV_Y,
+              catchHop,
+              0,
+              1,
+              -1,
+              caught ? selectedPass.accentColor : null,
+            );
+
+            if (cycleT < releaseAt) {
+              drawBallOrb(
+                ctx,
+                PASSER_X + 14,
+                PASSER_Y,
+                pPose.z + 28,
+                1,
+                selectedPass.trailColor,
+              );
+            } else if (!caught) {
+              const flU = Math.min(1, (cycleT - releaseAt) / flDur);
+              const ev = evaluatePassFlight(
+                selectedPass,
+                flU,
+                PASSER_X + 14,
+                PASSER_Y,
+                32,
+                RECV_X - 10,
+                RECV_Y,
+                32,
+              );
+
+              // Quantum Warp Portals!
+              for (const portal of [ev.entryPortal, ev.exitPortal]) {
+                if (!portal) continue;
+                const py = portal.y - portal.z * 0.72;
+                ctx.save();
+                ctx.globalAlpha = portal.alpha;
+                ctx.fillStyle = '#09051a';
+                ctx.strokeStyle = '#a855f7';
+                ctx.shadowColor = '#e879f9';
+                ctx.shadowBlur = 14;
+                ctx.lineWidth = 3.5;
+                ctx.beginPath();
+                ctx.ellipse(portal.x, py, 16, 22, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+              }
+
+              // Spin Bounce hardwood impact ring!
+              if (ev.bouncePoint && !bounceSparked) {
+                bounceSparked = true;
+                vfx.rings.push({
+                  x: ev.bouncePoint.x,
+                  y: ev.bouncePoint.y,
+                  radius: 5,
+                  maxRadius: 48,
+                  color: '#38bdf8',
+                  alpha: 1,
+                  lineWidth: 3,
+                });
+              }
+
+              if (ev.ballVisible) {
+                trail.push({
+                  x: ev.x,
+                  y: ev.y,
+                  z: ev.z,
+                  color: selectedPass.trailColor,
+                  size: 6 * ev.ballScale,
+                  alpha: 0.92,
+                });
+                drawBallOrb(ctx, ev.x, ev.y, ev.z, ev.ballScale, selectedPass.trailColor);
+              }
+            } else {
+              drawBallOrb(ctx, RECV_X - 10, RECV_Y, catchHop + 28, 1.05, selectedPass.trailColor);
+              if (!impacted) {
+                impacted = true;
+                shake = 0.42;
+                vfx.rings.push({
+                  x: RECV_X,
+                  y: RECV_Y - 22,
+                  radius: 8,
+                  maxRadius: 68,
+                  color: selectedPass.trailColor,
+                  alpha: 1,
+                  lineWidth: 3.5,
+                });
+                vfx.spawnCallout(
+                  (PASSER_X + RECV_X) * 0.5,
+                  RECV_Y - 56,
+                  `🤝 ${selectedPass.code} ${selectedPass.name}`,
+                  selectedPass.accentColor,
+                );
+              }
+            }
+          }
+
           // Shared World Destruction VFX (Zeus Bolt, Fire Pillar, Blackhole, Rings, Particles, Callouts!)
           if (dest.zeusBoltTimer > 0) {
             ctx.strokeStyle = '#fef08a';
@@ -802,15 +1005,17 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [category, selectedDunk, selectedCross, selectedThree, replayNonce]);
+  }, [category, selectedDunk, selectedCross, selectedThree, selectedPass, replayNonce]);
 
   const pickRandomPreview = () => {
     if (category === 'dunk') {
       setSelectedDunk(DUNK_CATALOG[Math.floor(Math.random() * DUNK_CATALOG.length)]);
     } else if (category === 'crossover') {
       setSelectedCross(CROSSOVER_CATALOG[Math.floor(Math.random() * CROSSOVER_CATALOG.length)]);
-    } else {
+    } else if (category === 'three') {
       setSelectedThree(THREE_CATALOG[Math.floor(Math.random() * THREE_CATALOG.length)]);
+    } else {
+      setSelectedPass(PASS_CATALOG[Math.floor(Math.random() * PASS_CATALOG.length)]);
     }
     setReplayNonce((n) => n + 1);
   };
@@ -845,28 +1050,42 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
               ['⏱️ 過人節奏', `${selectedCross.duration.toFixed(2)} s`],
             ],
           }
-        : {
-            code: selectedThree.code,
-            tier: selectedThree.tier,
-            name: selectedThree.name,
-            enName: selectedThree.enName,
-            accent: selectedThree.accentColor,
-            specs: [
-              ['🕺 出手姿態', selectedThree.releaseStyle],
-              ['☄️ 魔球彈道', selectedThree.flightStyle],
-              ['🎆 刷網終結', selectedThree.swishFinish],
-              ['⏱️ 滯空飛行', `${selectedThree.flightDuration.toFixed(2)} s`],
-            ],
-          };
+        : category === 'three'
+          ? {
+              code: selectedThree.code,
+              tier: selectedThree.tier,
+              name: selectedThree.name,
+              enName: selectedThree.enName,
+              accent: selectedThree.accentColor,
+              specs: [
+                ['🕺 出手姿態', selectedThree.releaseStyle],
+                ['☄️ 魔球彈道', selectedThree.flightStyle],
+                ['🎆 刷網終結', selectedThree.swishFinish],
+                ['⏱️ 滯空飛行', `${selectedThree.flightDuration.toFixed(2)} s`],
+              ],
+            }
+          : {
+              code: selectedPass.code,
+              tier: selectedPass.tier,
+              name: selectedPass.name,
+              enName: selectedPass.enName,
+              accent: selectedPass.accentColor,
+              specs: [
+                ['🪄 傳球身法', selectedPass.releaseStyle],
+                ['💫 傳球彈道', selectedPass.flightStyle],
+                ['⚡ 飛行速度', `${selectedPass.flightDuration.toFixed(2)} s`],
+                ['🎭 出手節奏', `${selectedPass.releaseDuration.toFixed(2)} s`],
+              ],
+            };
 
   return (
     <div className="gallery-backdrop" onClick={onClose}>
       <div className="px-panel gallery-modal" onClick={(e) => e.stopPropagation()}>
         <div className="gallery-header">
           <div>
-            <div className="panel-eyebrow">170 OUTRAGEOUS SIDE-VIEW MOVES LAB</div>
+            <div className="panel-eyebrow">190 OUTRAGEOUS SIDE-VIEW MOVES LAB</div>
             <h2 style={{ margin: '2px 0 0', fontSize: 19 }}>
-              🔥 170 種狂暴動作圖鑑（已實戰解鎖 {totalUnlocked} / 170）
+              🔥 190 種狂暴動作圖鑑（已實戰解鎖 {totalUnlocked} / 190）
             </h2>
           </div>
           <button className="px-btn px-btn-mini" onClick={onClose}>
@@ -874,7 +1093,7 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
           </button>
         </div>
 
-        {/* 3 Category Switcher Tabs: 100 Dunks | 40 Crossovers | 30 Three-Pointers */}
+        {/* 4 Category Switcher Tabs: 100 Dunks | 40 Crossovers | 30 Threes | 20 Passes */}
         <div className="gallery-category-tabs">
           <button
             className={`px-btn px-btn-mini ${category === 'dunk' ? 'px-btn-fire' : ''}`}
@@ -883,7 +1102,7 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
               setReplayNonce((n) => n + 1);
             }}
           >
-            💥 100 種灌籃 ({unlockedDunks.size}/100)
+            💥 100 灌籃 ({unlockedDunks.size}/100)
           </button>
           <button
             className={`px-btn px-btn-mini ${category === 'crossover' ? 'px-btn-primary' : ''}`}
@@ -892,7 +1111,7 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
               setReplayNonce((n) => n + 1);
             }}
           >
-            ⚡ 40 種過人 ({unlockedCrosses.size}/40)
+            ⚡ 40 過人 ({unlockedCrosses.size}/40)
           </button>
           <button
             className={`px-btn px-btn-mini ${category === 'three' ? 'px-btn-gold' : ''}`}
@@ -901,7 +1120,16 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
               setReplayNonce((n) => n + 1);
             }}
           >
-            🎯 30 種三分球 ({unlockedThrees.size}/30)
+            🎯 30 三分 ({unlockedThrees.size}/30)
+          </button>
+          <button
+            className={`px-btn px-btn-mini ${category === 'pass' ? 'active' : ''}`}
+            onClick={() => {
+              setCategory('pass');
+              setReplayNonce((n) => n + 1);
+            }}
+          >
+            🤝 20 傳球 ({unlockedPasses.size}/20)
           </button>
         </div>
 
@@ -951,7 +1179,9 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
                   ? '全部 100 種'
                   : category === 'crossover'
                     ? '全部 40 種'
-                    : '全部 30 種'
+                    : category === 'three'
+                      ? '全部 30 種'
+                      : '全部 20 種'
                 : TIER_COLORS[f].label}
             </button>
           ))}
@@ -965,13 +1195,17 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
                 ? item.id === selectedDunk.id
                 : category === 'crossover'
                   ? item.id === selectedCross.id
-                  : item.id === selectedThree.id;
+                  : category === 'three'
+                    ? item.id === selectedThree.id
+                    : item.id === selectedPass.id;
             const isUnlocked =
               category === 'dunk'
                 ? unlockedDunks.has(item.id)
                 : category === 'crossover'
                   ? unlockedCrosses.has(item.id)
-                  : unlockedThrees.has(item.id);
+                  : category === 'three'
+                    ? unlockedThrees.has(item.id)
+                    : unlockedPasses.has(item.id);
             return (
               <button
                 key={item.id}
@@ -980,7 +1214,8 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
                 onClick={() => {
                   if (category === 'dunk') setSelectedDunk(item as DunkMoveDef);
                   else if (category === 'crossover') setSelectedCross(item as CrossoverMoveDef);
-                  else setSelectedThree(item as ThreeMoveDef);
+                  else if (category === 'three') setSelectedThree(item as ThreeMoveDef);
+                  else setSelectedPass(item as PassMoveDef);
                   setReplayNonce((n) => n + 1);
                 }}
               >

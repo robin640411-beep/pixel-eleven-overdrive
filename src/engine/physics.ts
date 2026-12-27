@@ -10,6 +10,7 @@ import {
   RIM_RADIUS,
   RIM_Z,
 } from './constants';
+import { evaluatePassFlight, getPassById } from './passCatalog';
 import { evaluateThreeFlight, getThreeById } from './threeCatalog';
 
 export interface HoopSpringState {
@@ -127,6 +128,84 @@ export function stepBasketballPhysics(
       ball.trail = ball.trail
         .map((pt) => ({ ...pt, alpha: pt.alpha - dt * 5 }))
         .filter((pt) => pt.alpha > 0.04);
+    }
+    return result;
+  }
+
+  // CUSTOM 20-PASS FLIGHT CHOREOGRAPHY (Bullet Laser, Spin Bounce, Banana Curve, Sky Lob, Quantum Warp!)
+  if (
+    (ball.flightMode === 'pass' || ball.flightMode === 'alley_oop') &&
+    ball.activePassId != null &&
+    ball.shotFlightDur &&
+    ball.shotStartX != null &&
+    ball.shotStartY != null &&
+    ball.shotStartZ != null &&
+    ball.shotTargetX != null &&
+    ball.shotTargetY != null &&
+    ball.shotTargetZ != null
+  ) {
+    const passDef = getPassById(ball.activePassId);
+    const prevX = ball.x;
+    const prevY = ball.y;
+    const prevZPass = ball.z;
+    const prevU = (ball.shotElapsed ?? 0) / Math.max(0.2, ball.shotFlightDur);
+    ball.shotElapsed = (ball.shotElapsed ?? 0) + dt;
+    const u = Math.min(1, ball.shotElapsed / Math.max(0.2, ball.shotFlightDur));
+    const ev = evaluatePassFlight(
+      passDef,
+      u,
+      ball.shotStartX,
+      ball.shotStartY,
+      ball.shotStartZ,
+      ball.shotTargetX,
+      ball.shotTargetY,
+      ball.shotTargetZ,
+    );
+
+    ball.x = ev.x;
+    ball.y = ev.y;
+    ball.z = ev.z;
+    ball.vx = (ev.x - prevX) / Math.max(0.001, dt);
+    ball.vy = (ev.y - prevY) / Math.max(0.001, dt);
+    ball.vz = (ev.z - prevZPass) / Math.max(0.001, dt);
+    ball.rotAngle += dt * 20;
+    ball.ballScale = ev.ballScale;
+    ball.ballVisible = ev.ballVisible;
+    ball.portalEntry = ev.entryPortal ?? null;
+    ball.portalExit = ev.exitPortal ?? null;
+
+    if (passDef.flightStyle === 'floor_bounce_spin' && prevU < 0.54 && u >= 0.54 && ev.bouncePoint) {
+      result.floorBounce = { x: ev.bouncePoint.x, y: ev.bouncePoint.y, intensity: 0.95 };
+    }
+
+    if (ev.ballVisible) {
+      ball.trail.push({
+        x: ball.x,
+        y: ball.y,
+        z: ball.z,
+        color: ball.isOnFireBall ? '#ff4d2e' : passDef.trailColor,
+        size: 6.5 * ev.ballScale,
+        alpha: 0.92,
+      });
+      if (ball.trail.length > 26) ball.trail.shift();
+    }
+    for (let i = ball.trail.length - 1; i >= 0; i--) {
+      ball.trail[i].alpha -= dt * 2.8;
+      if (ball.trail[i].alpha <= 0.03) ball.trail.splice(i, 1);
+    }
+
+    if (u >= 1) {
+      ball.activePassId = null;
+      ball.ballScale = 1;
+      ball.ballVisible = true;
+      ball.portalEntry = null;
+      ball.portalExit = null;
+      // If receiver hasn't grabbed it on the exact final frame, keep moving as a live loose ball!
+      ball.flightMode = 'loose';
+      ball.targetPlayerId = null;
+      ball.vx *= 0.25;
+      ball.vy *= 0.25;
+      ball.vz = 30;
     }
     return result;
   }

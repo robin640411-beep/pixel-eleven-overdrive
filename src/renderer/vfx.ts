@@ -469,7 +469,16 @@ export class VfxSystem {
     }
   }
 
-  spawnPassBeam(fromX: number, fromY: number, toX: number, toY: number, color: string, isAlleyOop: boolean): void {
+  spawnPassBeam(
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    color: string,
+    isAlleyOop: boolean,
+    passCode?: string,
+    passName?: string,
+  ): void {
     this.beams.push({
       fromX,
       fromY,
@@ -477,9 +486,12 @@ export class VfxSystem {
       toY,
       color,
       isAlleyOop,
-      life: isAlleyOop ? 0.78 : 0.45,
-      maxLife: isAlleyOop ? 0.78 : 0.45,
+      life: isAlleyOop ? 0.78 : 0.48,
+      maxLife: isAlleyOop ? 0.78 : 0.48,
     });
+    if (passCode && passName) {
+      this.spawnCallout((fromX + toX) * 0.5, (fromY + toY) * 0.5 - 28, `🤝 ${passCode} ${passName}`, color);
+    }
   }
 
   spawnOverdriveBurst(centerX: number): void {

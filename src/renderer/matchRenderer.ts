@@ -19,6 +19,7 @@ import {
 } from '../engine/constants';
 import { evaluateCrossoverChoreography, getCrossoverById } from '../engine/crossoverCatalog';
 import { evaluateDunkChoreography, getDunkById } from '../engine/dunkCatalog';
+import { evaluatePasserPose, getPassById } from '../engine/passCatalog';
 import { evaluateThreeShooterPose, getThreeById } from '../engine/threeCatalog';
 import type { EngineVisualEvent, MatchEngine } from '../engine/matchEngine';
 import type { HoopSpringState } from '../engine/physics';
@@ -330,7 +331,16 @@ export class MatchRenderer {
           this.vfx.spawnShotRelease(ev.x, ev.y, ev.skill, ev.isOnFire, ev.trailColor);
           break;
         case 'pass_beam':
-          this.vfx.spawnPassBeam(ev.fromX, ev.fromY, ev.toX, ev.toY, ev.color, ev.isAlleyOop);
+          this.vfx.spawnPassBeam(
+            ev.fromX,
+            ev.fromY,
+            ev.toX,
+            ev.toY,
+            ev.color,
+            ev.isAlleyOop,
+            ev.passCode,
+            ev.passName,
+          );
           break;
         case 'steal':
           this.vfx.spawnCallout(ev.x, ev.y - 34, '💨 STEAL!', '#22d3ee');
@@ -927,6 +937,20 @@ export class MatchRenderer {
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.ellipse(p.x + p.facingX * 12, p.y + 4, 22, 8, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (p.activePassReleaseId !== null) {
+      const pDef = getPassById(p.activePassReleaseId);
+      moveAuraColor = pDef.trailColor;
+      const pPose = evaluatePasserPose(pDef, p.passReleaseProgress, getAttackDir(p.team));
+      showWindVortex = pPose.showSpinVortex;
+      if (pPose.showElbowRing) {
+        ctx.save();
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(p.x + p.facingX * 12, p.y - p.z * 0.72 - 18, 18, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }

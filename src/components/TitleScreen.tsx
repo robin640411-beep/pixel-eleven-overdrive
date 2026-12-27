@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { loadUnlockedCrossoverIds } from '../engine/crossoverCatalog';
 import { loadUnlockedDunkIds } from '../engine/matchEngine';
+import { loadUnlockedPassIds } from '../engine/passCatalog';
 import { loadUnlockedThreeIds } from '../engine/threeCatalog';
 import { SKILL_META, TACTIC_META } from '../game/data/formations';
 import { STARTER_CLUBS } from '../game/data/roster';
@@ -23,7 +24,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const unlockedCount =
     loadUnlockedDunkIds().length +
     loadUnlockedCrossoverIds().length +
-    loadUnlockedThreeIds().length;
+    loadUnlockedThreeIds().length +
+    loadUnlockedPassIds().length;
 
   return (
     <div className="screen-shell title-screen">
@@ -34,7 +36,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             className="px-btn px-btn-fire px-btn-mini"
             onClick={() => setShowGallery(true)}
           >
-            🔥 170 種狂暴動作圖鑑＆試演（100扣・40過人・30三分｜{unlockedCount}/170）
+            🔥 190 種狂暴動作圖鑑＆試演（100扣・40過人・30三分・20傳球｜{unlockedCount}/190）
           </button>
           {championshipsWon > 0 && (
             <span className="px-tag tag-emerald">🏆 制霸冠軍：{championshipsWon} 次</span>
@@ -45,7 +47,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <span className="hero-title-en">STREET HOOPS 3v3: OVERDRIVE</span>
         </h1>
         <p className="hero-subtitle">
-          經典 NBA JAM 橫向全場 3v3（左右雙籃框快攻對決）！內建 100 種狂暴灌籃＋40 種花式過人＋30 種魔球三分，男女混編誇張大頭球星激戰 4 場街頭爭霸盃。
+          經典 NBA JAM 橫向全場 3v3（左右雙籃框快攻對決）！內建 100 種灌籃＋40 種過人＋30 種三分＋20 種神仙傳球，男女混編誇張大頭球星激戰 4 場街頭爭霸盃。
         </p>
       </div>
 
@@ -117,7 +119,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       <div className="title-footer-hints">
         <span>🕹️ 經典 <strong>NBA JAM 橫向捲動視角</strong>（我方攻右框・對手攻左框・全場狂飆快攻！）</span>
-        <span>💥 內建 <strong>170 種真實動作</strong>（100 灌籃＋40 晃倒過人＋30 魔球三分，支援實機試演！）</span>
+        <span>💥 內建 <strong>190 種真實動作</strong>（100 灌籃＋40 過人＋30 三分＋20 神傳，全可 60fps 試演！）</span>
         <span>📱 電腦寬螢幕＋手機直／橫式雙介面支援，單手也能一鍵指揮 <strong>CLUTCH TIME</strong></span>
       </div>
 

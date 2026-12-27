@@ -13,6 +13,11 @@ import {
 } from '../crossoverCatalog';
 import { DUNK_CATALOG, evaluateDunkChoreography } from '../dunkCatalog';
 import {
+  evaluatePasserPose,
+  evaluatePassFlight,
+  PASS_CATALOG,
+} from '../passCatalog';
+import {
   evaluateThreeFlight,
   evaluateThreeShooterPose,
   THREE_CATALOG,
@@ -241,6 +246,36 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
     // Verify Wormhole Portal 3-pointer hides the ball mid-warp and opens both portals!
     const portalThree = THREE_CATALOG.find((m) => m.flightStyle === 'wormhole_portal')!;
     const midWarp = evaluateThreeFlight(portalThree, 0.5, 720, HOOP_Y, 44, RIGHT_HOOP_X, HOOP_Y, RIM_Z);
+    expect(midWarp.ballVisible).toBe(false);
+    expect(midWarp.entryPortal).toBeDefined();
+    expect(midWarp.exitPortal).toBeDefined();
+  });
+
+  it('provides 20 unique physical passes with distinct release poses, bounce/banana curves, and quantum portals', () => {
+    expect(PASS_CATALOG.length).toBe(20);
+    const sigs = new Set<string>();
+    for (const p of PASS_CATALOG) {
+      sigs.add(`${p.releaseStyle}|${p.flightStyle}`);
+      for (const t of [0, 0.25, 0.54, 0.75, 1]) {
+        const pose = evaluatePasserPose(p, t, 1);
+        expect(Number.isNaN(pose.z)).toBe(false);
+
+        const fl = evaluatePassFlight(p, t, 400, HOOP_Y, 32, 720, HOOP_Y - 40, 32);
+        expect(Number.isNaN(fl.x)).toBe(false);
+        expect(Number.isNaN(fl.y)).toBe(false);
+        expect(Number.isNaN(fl.z)).toBe(false);
+      }
+    }
+    expect(sigs.size).toBe(20);
+
+    // Verify Spin Bounce hits hardwood at u=0.54 and Quantum Warp opens portals!
+    const bouncePass = PASS_CATALOG.find((m) => m.flightStyle === 'floor_bounce_spin')!;
+    const midBounce = evaluatePassFlight(bouncePass, 0.54, 400, HOOP_Y, 32, 720, HOOP_Y, 32);
+    expect(midBounce.z).toBeLessThan(1);
+    expect(midBounce.bouncePoint).toBeDefined();
+
+    const warpPass = PASS_CATALOG.find((m) => m.flightStyle === 'quantum_warp_dime')!;
+    const midWarp = evaluatePassFlight(warpPass, 0.5, 400, HOOP_Y, 32, 720, HOOP_Y, 32);
     expect(midWarp.ballVisible).toBe(false);
     expect(midWarp.entryPortal).toBeDefined();
     expect(midWarp.exitPortal).toBeDefined();

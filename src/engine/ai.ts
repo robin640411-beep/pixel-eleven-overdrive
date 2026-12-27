@@ -18,6 +18,7 @@ import {
 } from './constants';
 import { evaluateCrossoverChoreography, getCrossoverById } from './crossoverCatalog';
 import { evaluateDunkChoreography, getDunkById } from './dunkCatalog';
+import { evaluatePasserPose, getPassById } from './passCatalog';
 import { evaluateThreeShooterPose, getThreeById } from './threeCatalog';
 
 export interface BasketballAiContext {
@@ -93,16 +94,32 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
   const { ball, players, offenseTeam } = ctx;
   const owner = ball.ownerId ? players.find((p) => p.data.id === ball.ownerId) ?? null : null;
 
-  // 1. Pass / Alley-Oop catch check!
+  // 1. Pass / Alley-Oop catch check (supports curved banana, spin bounce, and quantum warp passes!)
   if (ball.ownerId === null && (ball.flightMode === 'pass' || ball.flightMode === 'alley_oop')) {
     const target = players.find((p) => p.data.id === ball.targetPlayerId);
     if (target) {
-      const dist = Math.hypot(ball.x - target.x, ball.y - target.y);
-      if (ball.flightMode === 'alley_oop' && dist < 48 && ball.z > 20 && ball.z < 130) {
-        ctx.onReceivePass(target, true);
-        return;
+      if (ball.flightMode === 'pass' && ball.activePassId != null) {
+        // Keep curved/warped pass locked onto the moving teammate's pocket!
+        ball.shotTargetX = target.x;
+        ball.shotTargetY = target.y;
       }
-      if (ball.flightMode === 'pass' && dist < 36 && ball.z < 60) {
+      const dist = Math.hypot(ball.x - target.x, ball.y - target.y);
+      const customProgress =
+        ball.activePassId != null && ball.shotFlightDur
+          ? (ball.shotElapsed ?? 0) / Math.max(0.2, ball.shotFlightDur)
+          : 1;
+      if (ball.flightMode === 'alley_oop') {
+        if (
+          (ball.activePassId != null && customProgress >= 0.85 && dist < 68) ||
+          (ball.activePassId == null && dist < 48 && ball.z > 20 && ball.z < 130)
+        ) {
+          ctx.onReceivePass(target, true);
+          return;
+        }
+      } else if (
+        (ball.activePassId != null && customProgress >= 0.88 && dist < 60) ||
+        (ball.activePassId == null && dist < 36 && ball.z < 60)
+      ) {
         ctx.onReceivePass(target, false);
         return;
       }
@@ -365,6 +382,43 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
 
       if (t >= 1) {
         p.activeThreeReleaseId = null;
+        p.dunkBodyRotation = 0;
+        p.dunkSpinScaleX = 1;
+        p.z = 0;
+        p.action = 'idle';
+        p.actionTimer = 0;
+      }
+      continue;
+    }
+
+    // SIDE-PROFILE 20-PASS RELEASE POSE STATE!
+    if (p.activePassReleaseId !== null) {
+      const passDef = getPassById(p.activePassReleaseId);
+      const dir = getAttackDir(p.team);
+      p.passReleaseProgress += dt / Math.max(0.25, passDef.releaseDuration);
+      const t = Math.min(1, p.passReleaseProgress);
+      const pose = evaluatePasserPose(passDef, t, dir);
+
+      p.z = pose.z;
+      p.dunkBodyRotation = pose.bodyRotation;
+      p.dunkSpinScaleX = pose.spinScaleX;
+      p.facingX = pose.facingFlip ? -dir : dir;
+      p.action = 'crossover';
+
+      if (Math.random() < 0.4) {
+        p.afterimages.push({
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          facingX: p.facingX,
+          action: 'crossover',
+          alpha: 0.48,
+          color: passDef.trailColor,
+        });
+      }
+
+      if (t >= 1) {
+        p.activePassReleaseId = null;
         p.dunkBodyRotation = 0;
         p.dunkSpinScaleX = 1;
         p.z = 0;

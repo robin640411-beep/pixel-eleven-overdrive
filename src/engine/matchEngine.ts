@@ -47,6 +47,7 @@ import {
   type DunkImpactFinish,
   type DunkMoveDef,
 } from './dunkCatalog';
+import { pickRandomPass, recordUnlockedPass } from './passCatalog';
 import {
   getThreeById,
   pickRandomThree,
@@ -90,7 +91,17 @@ export function recordUnlockedDunk(id: number): boolean {
 
 export type EngineVisualEvent =
   | { type: 'dribble_bounce'; x: number; y: number }
-  | { type: 'pass_beam'; fromX: number; fromY: number; toX: number; toY: number; color: string; isAlleyOop: boolean }
+  | {
+      type: 'pass_beam';
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      color: string;
+      isAlleyOop: boolean;
+      passCode?: string;
+      passName?: string;
+    }
   | {
       type: 'shot_release';
       x: number;
@@ -276,6 +287,7 @@ export class MatchEngine {
       dribblePhase: 0,
       trail: [],
       activeThreeId: null,
+      activePassId: null,
       ballScale: 1,
       ballVisible: true,
       tetherFrom: null,
@@ -355,6 +367,8 @@ export class MatchEngine {
       threeReleaseProgress: 0,
       threeOriginX: COURT_W / 2,
       threeOriginY: HOOP_Y,
+      activePassReleaseId: null,
+      passReleaseProgress: 0,
       chemistryPartners,
       afterimages: [],
       points: 0,
@@ -386,6 +400,7 @@ export class MatchEngine {
       p.rimHangTimer = 0;
       p.activeCrossoverId = null;
       p.activeThreeReleaseId = null;
+      p.activePassReleaseId = null;
       p.dunkBodyRotation = 0;
       p.dunkSpinScaleX = 1;
       p.cooldown = 0.25;
@@ -419,6 +434,7 @@ export class MatchEngine {
       p.rimHangTimer = 0;
       p.activeCrossoverId = null;
       p.activeThreeReleaseId = null;
+      p.activePassReleaseId = null;
       p.dunkBodyRotation = 0;
       p.dunkSpinScaleX = 1;
       p.cooldown = 0.22;
@@ -1087,6 +1103,18 @@ export class MatchEngine {
   ): void {
     const targetHoopX = getTargetHoopX(passer.team);
     const dir = getAttackDir(passer.team);
+    const isFire =
+      isPlayerOnFire(passer, this.homeRelics) ||
+      (passer.team === 'home' && this.overdriveTimer > 0);
+    const passMove = pickRandomPass(
+      isFire ? 'fire' : skill || isGoldenLink ? 'skill' : 'normal',
+      isAlleyOop,
+    );
+    recordUnlockedPass(passMove.id);
+
+    passer.activePassReleaseId = passMove.id;
+    passer.passReleaseProgress = 0;
+    passer.actionTimer = passMove.releaseDuration;
 
     this.ball.ownerId = null;
     this.ball.flightMode = isAlleyOop ? 'alley_oop' : 'pass';
@@ -1095,15 +1123,33 @@ export class MatchEngine {
     this.ball.lastTouchPlayerId = passer.data.id;
     this.lastPasserIdByTeam[passer.team] = passer.data.id;
     this.ball.activeSkill = skill;
+    this.ball.activeThreeId = null;
+    this.ball.activePassId = passMove.id;
     this.ball.isOnFireBall = isPlayerOnFire(passer, this.homeRelics);
+    this.ball.tetherFrom = null;
 
-    const destX = isAlleyOop ? targetHoopX - dir * 56 : receiver.x + dir * 24;
+    const destX = isAlleyOop ? targetHoopX - dir * 56 : receiver.x + dir * 20;
     const destY = isAlleyOop ? HOOP_Y + (receiver.y < HOOP_Y ? -14 : 14) : receiver.y;
-    const destZ = isAlleyOop ? RIM_Z + 14 : 28;
-    const dist = Math.hypot(destX - passer.x, destY - passer.y);
-    const t = isAlleyOop ? 0.44 : Math.max(0.24, Math.min(0.65, dist / 640));
+    const destZ = isAlleyOop ? RIM_Z + 12 : 28;
+    const flightDur = isAlleyOop
+      ? Math.max(0.42, passMove.flightDuration * 0.92)
+      : passMove.flightDuration;
 
-    launchBallisticArc(this.ball, passer.x, passer.y, 30, destX, destY, destZ, t);
+    this.ball.shotStartX = passer.x;
+    this.ball.shotStartY = passer.y;
+    this.ball.shotStartZ = 30;
+    this.ball.shotTargetX = destX;
+    this.ball.shotTargetY = destY;
+    this.ball.shotTargetZ = destZ;
+    this.ball.shotFlightDur = flightDur;
+    this.ball.shotElapsed = 0;
+    this.ball.x = passer.x;
+    this.ball.y = passer.y;
+    this.ball.z = 30;
+    this.ball.ballScale = 1;
+    this.ball.ballVisible = true;
+    this.ball.portalEntry = null;
+    this.ball.portalExit = null;
 
     if (isAlleyOop) {
       receiver.x = destX - dir * 24;
@@ -1119,19 +1165,48 @@ export class MatchEngine {
       fromY: passer.y,
       toX: destX,
       toY: destY,
-      color: isAlleyOop ? '#f59e0b' : skill === 'nolook_dime' ? '#38bdf8' : '#facc15',
+      color: passMove.trailColor,
       isAlleyOop,
+      passCode:
+        skill || isAlleyOop || passMove.tier === 'mythic' || passMove.tier === 'insane'
+          ? passMove.code
+          : undefined,
+      passName:
+        skill || isAlleyOop || passMove.tier === 'mythic' || passMove.tier === 'insane'
+          ? passMove.name
+          : undefined,
     });
 
     if (skill) {
       if (passer.team === 'home') this.stats.homeSkillsUsed++;
       else this.stats.awaySkillsUsed++;
-      const meta = SKILL_META[skill];
-      this.triggerCutIn(passer.data, passer.team, meta.name, meta.enName, meta.color, meta.accent);
+      this.triggerCutIn(
+        passer.data,
+        passer.team,
+        `${passMove.code} ${passMove.name}`,
+        passMove.enName,
+        passMove.trailColor,
+        passMove.accentColor,
+      );
+      this.addCommentary(
+        `🤝 ${passMove.code}【${passMove.name}】！${passer.data.name} 神級妙傳給 ${receiver.data.name}！`,
+        'hype',
+      );
+    } else if (passMove.tier === 'mythic' || isAlleyOop) {
+      this.addCommentary(
+        `🤝 ${passMove.code}【${passMove.name}】！${passer.data.name} 華麗連線 ${receiver.data.name}！`,
+        'hype',
+      );
     }
   }
 
   private executeReceivePass(receiver: CourtPlayerState, wasAlleyOop: boolean): void {
+    this.ball.activePassId = null;
+    this.ball.ballScale = 1;
+    this.ball.ballVisible = true;
+    this.ball.portalEntry = null;
+    this.ball.portalExit = null;
+
     if (wasAlleyOop) {
       const oopDunk = pickRandomDunk('fire');
       const targetHoopX = getTargetHoopX(receiver.team);
