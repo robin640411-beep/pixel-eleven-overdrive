@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { loadUnlockedDunkIds } from '../engine/matchEngine';
 import { SKILL_META, TACTIC_META } from '../game/data/formations';
 import { STARTER_CLUBS } from '../game/data/roster';
 import type { ClubPreset } from '../game/types';
+import { DunkGalleryModal } from './DunkGalleryModal';
 import { PortraitCanvas } from './PortraitCanvas';
 
 interface TitleScreenProps {
@@ -15,11 +17,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onQuickKickoff,
   championshipsWon,
 }) => {
+  const [showGallery, setShowGallery] = useState(false);
+  const unlockedCount = loadUnlockedDunkIds().length;
+
   return (
     <div className="screen-shell title-screen">
       <div className="title-hero">
         <div className="title-badge-row">
           <span className="px-tag tag-gold">3v3 街頭淘汰盃・全 4 場制霸（每場搶 21 分）</span>
+          <button
+            className="px-btn px-btn-fire px-btn-mini"
+            onClick={() => setShowGallery(true)}
+          >
+            🔥 100 種狂暴灌籃圖鑑＆試扣 ({unlockedCount}/100)
+          </button>
           {championshipsWon > 0 && (
             <span className="px-tag tag-emerald">🏆 制霸冠軍：{championshipsWon} 次</span>
           )}
@@ -101,9 +112,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       <div className="title-footer-hints">
         <span>📱 專為手機直式半場優化，單手也能爽打 3v3</span>
-        <span>🔥 連進觸發 <strong>ON FIRE</strong> 燃燒火球＋壓哨慢動作</span>
+        <span>💥 內建 <strong>100 種真實獨立動作灌籃</strong>（空翻、720°、炸碎籃板、衝出大氣層！）</span>
         <span>⚡ 關鍵時刻 <strong>CLUTCH TIME</strong> 一鍵呼叫空接暴扣／三分雨</span>
       </div>
+
+      {showGallery && <DunkGalleryModal onClose={() => setShowGallery(false)} />}
     </div>
   );
 };

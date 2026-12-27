@@ -258,6 +258,11 @@ export interface CourtPlayerState {
   dunkStartY: number;
   dunkProgress: number;
   dunkSkill: SkillId | null;
+  activeDunkId: number | null;
+  dunkBodyRotation: number;
+  dunkSpinScaleX: number;
+  dunkBallScale: number;
+  rimHangTimer: number;
   chemistryPartners: string[];
   afterimages: Afterimage[];
   points: number;
@@ -315,6 +320,10 @@ export interface ScoreBannerState {
   pointsAdded: 2 | 3;
   playType: 'DUNK' | 'ALLEY-OOP' | 'THREE' | 'SWISH' | 'BUZZER';
   skillUsed?: string;
+  dunkCode?: string;
+  dunkName?: string;
+  dunkEnName?: string;
+  isNewDunkUnlock?: boolean;
   isOnFire: boolean;
   timer: number;
   duration: number;

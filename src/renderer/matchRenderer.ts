@@ -15,6 +15,7 @@ import {
   RIM_Z,
 } from '../engine/constants';
 import { isPlayerOnFire } from '../engine/ai';
+import { evaluateDunkChoreography, getDunkById } from '../engine/dunkCatalog';
 import type { EngineVisualEvent, MatchEngine } from '../engine/matchEngine';
 import type { CourtPlayerState, CourtTheme, TeamKit } from '../game/types';
 import { CourtCamera } from './camera';
@@ -265,8 +266,14 @@ export class MatchRenderer {
     for (const ev of events) {
       switch (ev.type) {
         case 'dunk_slam':
-          this.vfx.spawnDunkExplosion(ev.skill !== null, ev.isAlleyOop, ev.isOnFire);
-          this.hypeFlashTimer = 1.4;
+          this.vfx.spawnDunkExplosion(
+            ev.impact,
+            ev.dunkCode,
+            ev.dunkName,
+            ev.trailColor,
+            ev.accentColor,
+          );
+          this.hypeFlashTimer = 1.5;
           break;
         case 'swish':
           this.vfx.spawnSwishSparkles(ev.points, ev.isOnFire);
@@ -345,7 +352,7 @@ export class MatchRenderer {
     const crowdExcite = this.hypeFlashTimer > 0 ? 2.2 : engine.overdriveTimer > 0 ? 1.35 : 0.55;
     this.drawCrowd(ctx, crowdExcite);
 
-    // 3. Tactical Floor Overlays (Clear-the-Arc Glow, Pass Beams, Screen Ring, Clutch Vectors)
+    // 3. Tactical Floor Overlays (Crater, Clear-the-Arc Glow, Pass Beams, Clutch Vectors)
     this.drawFloorOverlays(ctx, engine);
 
     // 4. Hoop Stanchion & Glass Backboard (behind players in paint)
@@ -395,6 +402,27 @@ export class MatchRenderer {
   }
 
   private drawFloorOverlays(ctx: CanvasRenderingContext2D, engine: MatchEngine): void {
+    // 0. Dragon-Ball style Court Impact Crater under the basket!
+    if (this.vfx.craterTimer > 0) {
+      const a = Math.min(1, this.vfx.craterTimer / 1.2);
+      ctx.save();
+      ctx.globalAlpha = a * 0.85;
+      ctx.fillStyle = '#090d16';
+      ctx.beginPath();
+      ctx.ellipse(HOOP_X, HOOP_Y + 14, 42, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(HOOP_X + Math.cos(ang) * 16, HOOP_Y + 14 + Math.sin(ang) * 8);
+        ctx.lineTo(HOOP_X + Math.cos(ang) * 58, HOOP_Y + 14 + Math.sin(ang) * 26);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // 1. CLEAR-THE-ARC glowing reminder ring!
     if (engine.needsClearArc && engine.phase === 'playing') {
       ctx.save();
@@ -508,10 +536,25 @@ export class MatchRenderer {
     ctx.strokeRect(bx, by, boardW, boardH);
     ctx.shadowBlur = 0;
 
-    // Inner shooter's square
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(HOOP_X - 15 + sx, by + boardH - 22, 30, 18);
+    // Inner shooter's square (or SHATTERED SPIDERWEB GLASS CRACKS!)
+    if (this.vfx.shatteredGlassTimer > 0) {
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 9; i++) {
+        const ang = (i * Math.PI * 2) / 9;
+        ctx.beginPath();
+        ctx.moveTo(HOOP_X + sx, by + boardH * 0.6);
+        ctx.lineTo(
+          HOOP_X + sx + Math.cos(ang) * 35,
+          by + boardH * 0.6 + Math.sin(ang) * 20,
+        );
+        ctx.stroke();
+      }
+    } else {
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(HOOP_X - 15 + sx, by + boardH - 22, 30, 18);
+    }
     ctx.restore();
   }
 
@@ -580,6 +623,9 @@ export class MatchRenderer {
       });
     }
 
+    const dunker = engine.players.find((p) => p.action === 'dunk_flight');
+    const activeBallScale = dunker ? dunker.dunkBallScale : 1;
+
     items.push({
       y: engine.ball.y + (engine.ball.flightMode === 'shot' ? 6 : 2),
       draw: () =>
@@ -592,6 +638,7 @@ export class MatchRenderer {
           engine.ball.activeSkill,
           engine.ball.isOnFireBall,
           engine.ball.trail,
+          activeBallScale,
         ),
     });
 
@@ -688,8 +735,83 @@ export class MatchRenderer {
     }
     ctx.restore();
 
-    // 3. Two-Layer Expressive NBA Jam Big-Head + Body Character!
-    const auraColor = onFire ? '#ff4d2e' : isOverdrive || p.subBuffTimer > 0 ? '#facc15' : null;
+    // 1b. Extra outrageous dunk choreography props (teleport clones, double-jump rings, wind vortex, cape!)
+    let showCape = false;
+    let showWindVortex = false;
+    let showHoverCharge = false;
+    let dunkTrailColor = '#ff4d2e';
+    if (p.action === 'dunk_flight' && p.activeDunkId !== null) {
+      const dDef = getDunkById(p.activeDunkId);
+      dunkTrailColor = dDef.trailColor;
+      const ev = evaluateDunkChoreography(
+        dDef,
+        p.dunkProgress,
+        p.dunkStartX,
+        p.dunkStartY,
+        HOOP_X,
+        HOOP_Y,
+      );
+      showCape = ev.showCape;
+      showWindVortex = ev.showWindVortex;
+      showHoverCharge = ev.showHoverCharge;
+
+      // Teleport phantom clones!
+      for (const cl of ev.clonePositions) {
+        ctx.save();
+        ctx.globalAlpha = cl.alpha;
+        this.drawCharacterAt(
+          ctx,
+          sprites,
+          'dunk',
+          'hype',
+          cl.x,
+          cl.y,
+          cl.z,
+          p.facingX,
+          p.data.appearance.heightScale,
+          p.animTime,
+          dDef.accentColor,
+          p.team,
+          0,
+          1,
+        );
+        ctx.restore();
+      }
+      // Mid-air Mario Double-Hop / Wall-Kick shock ring!
+      if (ev.showDoubleJumpRing) {
+        ctx.save();
+        ctx.strokeStyle = dDef.accentColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y - p.z * 0.72 + 8, 24, 9, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 3. Two-Layer Expressive NBA Jam Big-Head + Body Character (with full flip rotation & spin!)
+    const auraColor = onFire
+      ? '#ff4d2e'
+      : p.action === 'dunk_flight'
+        ? dunkTrailColor
+        : isOverdrive || p.subBuffTimer > 0
+          ? '#facc15'
+          : null;
+
+    if (showCape) {
+      ctx.save();
+      ctx.fillStyle = dunkTrailColor;
+      ctx.globalAlpha = 0.82;
+      const py = p.y - p.z * 0.72 - 18;
+      ctx.beginPath();
+      ctx.moveTo(p.x, py);
+      ctx.lineTo(p.x - p.facingX * 42, py + 10 + Math.sin(this.time * 24) * 5);
+      ctx.lineTo(p.x - p.facingX * 36, py + 24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     this.drawCharacterAt(
       ctx,
       sprites,
@@ -703,7 +825,34 @@ export class MatchRenderer {
       p.animTime,
       auraColor,
       p.team,
+      p.dunkBodyRotation,
+      p.dunkSpinScaleX,
     );
+
+    if (showWindVortex) {
+      ctx.save();
+      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = 0.75;
+      ctx.lineWidth = 2.5;
+      const cy = p.y - p.z * 0.72 - 18;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.ellipse(p.x, cy - 12 + i * 14, 24 - i * 4, 6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (showHoverCharge) {
+      ctx.save();
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3;
+      const r = 28 + Math.sin(this.time * 32) * 8;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y - p.z * 0.72 - 18, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 4. Crisp Name + Jersey Number Tag perched cleanly above the giant head!
     const headBonus = this.megaHeadMode ? 12 : 4;
@@ -739,24 +888,32 @@ export class MatchRenderer {
     animTime: number,
     glowColor: string | null,
     _team: 'home' | 'away',
+    extraRotation = 0,
+    extraSpinX = 1,
   ): void {
     const bodyFrame = sprites.bodies[pose];
     const headCanvas = sprites.heads[mood];
 
-    // Chunky arcade pixel scale: body ~1.35x (43x40px), Big Head ~1.38x (or 1.78x in NBA Jam MAX!)
+    // Chunky arcade pixel scale: body ~1.32x, Big Head ~1.34x (or 1.72x in NBA Jam MAX!)
     const bodyScale = 1.32 * heightScale;
     const headScale = (this.megaHeadMode ? 1.72 : 1.34) * (0.94 + (heightScale - 1) * 0.4);
 
     // Dynamic ground shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
     ctx.beginPath();
-    const sh = Math.max(0.38, 1 - z / 120);
+    const sh = Math.max(0.3, 1 - z / 160);
     ctx.ellipse(x, y + 4, 15 * sh, 6 * sh, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y - z * 0.72));
-    if (facingX < 0) ctx.scale(-1, 1);
+    if (extraRotation !== 0) {
+      // Pivot flips cleanly around torso mid-air!
+      ctx.translate(0, -24);
+      ctx.rotate(extraRotation);
+      ctx.translate(0, 24);
+    }
+    ctx.scale((facingX < 0 ? -1 : 1) * extraSpinX, 1);
 
     if (glowColor) {
       ctx.shadowColor = glowColor;
@@ -810,6 +967,7 @@ export class MatchRenderer {
     activeSkill: string | null,
     isOnFireBall: boolean,
     trail: Array<{ x: number; y: number; z: number; color: string; size: number; alpha: number }>,
+    ballScale = 1,
   ): void {
     // 1. Comet / Flame Trail
     for (let i = 0; i < trail.length; i++) {
@@ -834,9 +992,9 @@ export class MatchRenderer {
     ctx.ellipse(x, y + 3, BALL_RADIUS * 1.2 * sh, BALL_RADIUS * 0.55 * sh, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 3. Elevated Pixel Basketball!
+    // 3. Elevated Pixel Basketball (swells up to 2.2x during Giant Meteor Dunk!)
     const drawY = y - z * 0.72;
-    const r = BALL_RADIUS + Math.min(3, z * 0.025);
+    const r = (BALL_RADIUS + Math.min(3, z * 0.025)) * ballScale;
 
     ctx.save();
     if (isOnFireBall || activeSkill) {
@@ -879,6 +1037,55 @@ export class MatchRenderer {
   }
 
   private drawVfxWorld(ctx: CanvasRenderingContext2D): void {
+    const rimScreenY = HOOP_Y - RIM_Z * 0.72;
+
+    // 1. ZEUS VERTICAL LIGHTNING BOLT!
+    if (this.vfx.zeusBoltTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#fef08a';
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 7 * (this.vfx.zeusBoltTimer / 0.65);
+      ctx.beginPath();
+      ctx.moveTo(HOOP_X + (Math.random() - 0.5) * 18, -90);
+      for (let sy = -50; sy <= rimScreenY + 35; sy += 28) {
+        ctx.lineTo(HOOP_X + (Math.random() - 0.5) * 26, sy);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. VOLCANIC INFERNO FIRE PILLAR!
+    if (this.vfx.infernoPillarTimer > 0) {
+      const a = Math.min(1, this.vfx.infernoPillarTimer / 0.5);
+      ctx.save();
+      ctx.globalAlpha = a * 0.85;
+      const w = 34 + Math.sin(this.time * 30) * 6;
+      const grad = ctx.createLinearGradient(HOOP_X, HOOP_Y + 10, HOOP_X, rimScreenY - 110);
+      grad.addColorStop(0, '#ff4d2e');
+      grad.addColorStop(0.55, '#facc15');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(HOOP_X - w / 2, rimScreenY - 110, w, 175);
+      ctx.restore();
+    }
+
+    // 3. COSMIC BLACKHOLE VORTEX!
+    if (this.vfx.blackholeTimer > 0) {
+      const p = this.vfx.blackholeTimer / 0.95;
+      ctx.save();
+      ctx.fillStyle = '#09051a';
+      ctx.strokeStyle = '#a855f7';
+      ctx.shadowColor = '#22d3ee';
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(HOOP_X, rimScreenY, 34 * p, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
     for (const r of this.vfx.rings) {
       ctx.save();
       ctx.globalAlpha = r.alpha;
@@ -1078,12 +1285,20 @@ export class MatchRenderer {
       ctx.font = '900 18px "Noto Sans TC", sans-serif';
       ctx.fillStyle = '#ffffff';
       ctx.fillText(
-        `${sb.scorerName} "${sb.scorerNickname}" (+${sb.pointsAdded})${sb.skillUsed ? ` 【${sb.skillUsed}】` : ''}`,
+        `${sb.scorerName} "${sb.scorerNickname}" (+${sb.pointsAdded})`,
         0,
-        28,
+        24,
       );
 
-      if (sb.isOnFire) {
+      if (sb.dunkCode && sb.dunkName) {
+        ctx.font = 'bold 13px "Noto Sans TC", sans-serif';
+        ctx.fillStyle = sb.isNewDunkUnlock ? '#4ade80' : '#fde047';
+        ctx.fillText(
+          `${sb.isNewDunkUnlock ? '🆕 新解鎖 ' : ''}${sb.dunkCode} ${sb.dunkName}`,
+          0,
+          46,
+        );
+      } else if (sb.isOnFire) {
         ctx.font = 'bold 12px "Press Start 2P", monospace';
         ctx.fillStyle = '#fb923c';
         ctx.fillText('🔥 ON FIRE!! 🔥', 0, 48);

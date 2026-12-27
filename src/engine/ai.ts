@@ -15,6 +15,7 @@ import {
   HOOP_Y,
   isBehindThreePointArc,
 } from './constants';
+import { evaluateDunkChoreography, getDunkById } from './dunkCatalog';
 
 export interface BasketballAiContext {
   ball: BallState;
@@ -163,23 +164,46 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
       if (p.afterimages[i].alpha <= 0.03) p.afterimages.splice(i, 1);
     }
 
-    // DUNK FLIGHT STATE (dramatic parabolic soar to the rim!)
+    // DUNK FLIGHT STATE — Evaluated live by our 100-Dunk Acrobatic Choreography Engine!
     if (p.action === 'dunk_flight') {
-      p.dunkProgress += dt * 1.9;
+      const dunkDef = getDunkById(p.activeDunkId ?? 1);
+      p.dunkProgress += dt / Math.max(0.42, dunkDef.duration);
       const t = Math.min(1, p.dunkProgress);
-      p.x = p.dunkStartX + (p.dunkTargetX - p.dunkStartX) * t;
-      p.y = p.dunkStartY + (p.dunkTargetY - p.dunkStartY) * t;
-      p.z = Math.sin(t * Math.PI) * 78 + t * 14;
-      p.facingX = HOOP_X >= p.x ? 1 : -1;
+      const ev = evaluateDunkChoreography(
+        dunkDef,
+        t,
+        p.dunkStartX,
+        p.dunkStartY,
+        HOOP_X,
+        HOOP_Y,
+      );
 
-      // Carry ball cleanly up in dunking hand!
+      p.x = ev.x;
+      p.y = ev.y;
+      p.z = ev.z;
+      p.dunkBodyRotation = ev.bodyRotation;
+      p.dunkSpinScaleX = ev.spinScaleX;
+      p.dunkBallScale = ev.ballScale;
+      p.facingX = HOOP_X >= p.dunkStartX ? 1 : -1;
+
+      // Animate ball along the trick path (between-legs, backboard self-oop, orbit, giant meteor!)
       ball.ownerId = p.data.id;
       ball.flightMode = 'held';
-      ball.x = p.x + p.facingX * 6;
-      ball.y = p.y - 4;
-      ball.z = p.z + 24;
+      ball.x = ev.ballX;
+      ball.y = ev.ballY;
+      ball.z = ev.ballZ;
+      ball.rotAngle += dt * 18;
+      ball.trail.push({
+        x: ev.ballX,
+        y: ev.ballY,
+        z: ev.ballZ,
+        color: dunkDef.trailColor,
+        size: 6 * ev.ballScale,
+        alpha: 0.9,
+      });
+      if (ball.trail.length > 26) ball.trail.shift();
 
-      if (Math.random() < 0.65) {
+      if (Math.random() < 0.72) {
         p.afterimages.push({
           x: p.x,
           y: p.y,
@@ -187,18 +211,18 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
           facingX: p.facingX,
           action: 'dunk_flight',
           alpha: 0.72,
-          color: p.dunkSkill ? '#ff4d2e' : '#facc15',
+          color: dunkDef.trailColor,
         });
       }
 
       // Mid-air chasedown block opportunity by paint defender!
-      if (t > 0.35 && t < 0.78) {
+      if (t > 0.35 && t < 0.78 && p.z < 140) {
         const blocker = players.find(
           (d) =>
             d.team !== p.team &&
             d.cooldown <= 0 &&
             d.action !== 'ankle_broken' &&
-            Math.hypot(d.x - p.x, d.y - p.y) < 36,
+            Math.hypot(d.x - p.x, d.y - p.y) < 34,
         );
         if (blocker) {
           const defStat = getEffectiveStat(blocker, 'def', ctx);
@@ -206,14 +230,14 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
           const hasBlockRelic = blocker.team === 'home' && ctx.homeRelics.has('block_party');
           const hasChase = blocker.data.skill === 'chasedown_block' && blocker.skillCooldown <= 0;
           const blockProb =
-            (hasChase ? 0.36 : 0.11) +
-            (defStat - dnkStat) * 0.005 +
+            (hasChase ? 0.32 : 0.09) +
+            (defStat - dnkStat) * 0.004 +
             (hasBlockRelic ? 0.14 : 0) +
-            (blocker.clutchBuffTimer > 0 ? 0.32 : 0) -
+            (blocker.clutchBuffTimer > 0 ? 0.3 : 0) -
             (p.dunkSkill === 'meteor_dunk' ? 0.12 : 0);
 
           blocker.cooldown = 0.9;
-          if (Math.random() < Math.max(0.04, blockProb)) {
+          if (Math.random() < Math.max(0.03, blockProb)) {
             if (hasChase) blocker.skillCooldown = 20;
             blocker.action = 'block_jump';
             blocker.actionTimer = 0.55;
@@ -221,6 +245,10 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
             p.action = 'ankle_broken';
             p.actionTimer = 0.45;
             p.vz = 60;
+            p.dunkBodyRotation = 0;
+            p.dunkSpinScaleX = 1;
+            p.dunkBallScale = 1;
+            p.activeDunkId = null;
             ctx.onBlock(blocker, p, hasChase || hasBlockRelic);
             return;
           }
@@ -230,6 +258,23 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
       if (t >= 1) {
         ctx.onCompleteDunk(p);
         return;
+      }
+      continue;
+    }
+
+    // Reset dunk visual modifiers outside flight
+    p.dunkBodyRotation = 0;
+    p.dunkSpinScaleX = 1;
+    p.dunkBallScale = 1;
+    if (p.rimHangTimer > 0) {
+      p.rimHangTimer = Math.max(0, p.rimHangTimer - dt);
+      p.x = HOOP_X;
+      p.y = HOOP_Y + 6;
+      p.z = 54 + Math.sin(p.animTime * 16) * 4;
+      p.action = 'dunk_flight';
+      if (p.rimHangTimer <= 0) {
+        p.action = 'celebrate';
+        p.vz = 30;
       }
       continue;
     }
@@ -350,8 +395,8 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
     const sht = getEffectiveStat(p, 'sht', ctx);
     const dnk = getEffectiveStat(p, 'dnk', ctx);
 
-    // 1. DUNK DRIVE when close to hoop!
-    if (distHoop < 118 && !behindArc && (dnk >= 68 || distHoop < 72 || urgentShot)) {
+    // 1. DUNK DRIVE when close to hoop (extended range so NBA Jam launch dunks fire from the free-throw line!)
+    if (distHoop < 155 && !behindArc && (dnk >= 65 || distHoop < 88 || urgentShot)) {
       const canMeteor =
         (p.data.skill === 'meteor_dunk' && p.skillCooldown <= 0) ||
         (p.team === 'home' && ctx.homeOverdrive && p.skillCooldown < 8);

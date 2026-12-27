@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HOOP_X, HOOP_Y, isBehindThreePointArc, RIM_Z, SIM_DT } from '../constants';
+import { DUNK_CATALOG, evaluateDunkChoreography } from '../dunkCatalog';
 import { MatchEngine, type MatchConfig } from '../matchEngine';
 import { createHoopSpring, launchBallisticArc, stepBasketballPhysics } from '../physics';
 import { CUP_OPPONENTS, STARTER_CLUBS } from '../../game/data/roster';
@@ -138,5 +139,23 @@ describe('3v3 MatchEngine Headless Stress & Telemetry', () => {
       expect(p.name).toMatch(/^[A-Z]+$/);
       expect(p.nickname.length).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it('provides 100 unique physical dunk choreographies that evaluate cleanly', () => {
+    expect(DUNK_CATALOG.length).toBe(100);
+    const sigs = new Set<string>();
+    for (const d of DUNK_CATALOG) {
+      const sig = `${d.trajectory}|${d.acrobatics}|${d.ballTrick}|${d.impact}`;
+      sigs.add(sig);
+      for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+        const pose = evaluateDunkChoreography(d, t, 150, 260, HOOP_X, HOOP_Y);
+        expect(Number.isNaN(pose.x)).toBe(false);
+        expect(Number.isNaN(pose.y)).toBe(false);
+        expect(Number.isNaN(pose.z)).toBe(false);
+        expect(Number.isNaN(pose.ballX)).toBe(false);
+        expect(Number.isNaN(pose.ballZ)).toBe(false);
+      }
+    }
+    expect(sigs.size).toBe(100);
   });
 });

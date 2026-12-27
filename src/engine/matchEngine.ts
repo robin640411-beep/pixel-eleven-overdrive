@@ -43,12 +43,56 @@ import {
   triggerRimDunkImpulse,
   type HoopSpringState,
 } from './physics';
+import {
+  getDunkById,
+  pickRandomDunk,
+  type DunkImpactFinish,
+  type DunkMoveDef,
+} from './dunkCatalog';
+
+const DUNK_UNLOCK_KEY = 'street_hoops_3v3_unlocked_dunks_v1';
+
+export function loadUnlockedDunkIds(): number[] {
+  try {
+    const raw = localStorage.getItem(DUNK_UNLOCK_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((n) => typeof n === 'number') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordUnlockedDunk(id: number): boolean {
+  try {
+    const existing = new Set(loadUnlockedDunkIds());
+    if (existing.has(id)) return false;
+    existing.add(id);
+    localStorage.setItem(DUNK_UNLOCK_KEY, JSON.stringify([...existing].sort((a, b) => a - b)));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export type EngineVisualEvent =
   | { type: 'dribble_bounce'; x: number; y: number }
   | { type: 'pass_beam'; fromX: number; fromY: number; toX: number; toY: number; color: string; isAlleyOop: boolean }
   | { type: 'shot_release'; x: number; y: number; isThree: boolean; skill: SkillId | null; isOnFire: boolean }
-  | { type: 'dunk_slam'; x: number; y: number; skill: SkillId | null; isAlleyOop: boolean; isOnFire: boolean }
+  | {
+      type: 'dunk_slam';
+      x: number;
+      y: number;
+      skill: SkillId | null;
+      isAlleyOop: boolean;
+      isOnFire: boolean;
+      dunkId: number;
+      dunkCode: string;
+      dunkName: string;
+      impact: DunkImpactFinish;
+      trailColor: string;
+      accentColor: string;
+    }
   | { type: 'swish'; x: number; y: number; points: 2 | 3; isOnFire: boolean }
   | { type: 'rim_clang'; x: number; y: number }
   | { type: 'block_swat'; x: number; y: number; isSkill: boolean }
@@ -248,6 +292,11 @@ export class MatchEngine {
       dunkStartY: HOOP_Y + 60,
       dunkProgress: 0,
       dunkSkill: null,
+      activeDunkId: null,
+      dunkBodyRotation: 0,
+      dunkSpinScaleX: 1,
+      dunkBallScale: 1,
+      rimHangTimer: 0,
       chemistryPartners,
       afterimages: [],
       points: 0,
@@ -527,6 +576,13 @@ export class MatchEngine {
       stepBasketballPhysics(this.ball, dt, this.hoop);
       for (const p of this.players) {
         p.animTime += dt;
+        if (p.rimHangTimer > 0) {
+          p.rimHangTimer = Math.max(0, p.rimHangTimer - dt);
+          p.x = HOOP_X;
+          p.y = HOOP_Y + 6;
+          p.z = 54 + Math.sin(p.animTime * 16) * 4;
+          continue;
+        }
         if (p.action === 'celebrate') p.vz = p.z <= 0 ? 110 : p.vz - 520 * dt;
         p.z = Math.max(0, p.z + p.vz * dt);
       }
@@ -756,6 +812,9 @@ export class MatchEngine {
   }
 
   private executeStartDunk(dunker: CourtPlayerState, skill: SkillId | null): void {
+    const isFire = isPlayerOnFire(dunker, this.homeRelics) || (dunker.team === 'home' && this.overdriveTimer > 0);
+    const dunkDef = pickRandomDunk(isFire ? 'fire' : skill ? 'skill' : 'normal');
+
     dunker.action = 'dunk_flight';
     dunker.dunkStartX = dunker.x;
     dunker.dunkStartY = dunker.y;
@@ -763,17 +822,25 @@ export class MatchEngine {
     dunker.dunkTargetY = HOOP_Y + 12;
     dunker.dunkProgress = 0;
     dunker.dunkSkill = skill;
-    dunker.cooldown = 0.8;
+    dunker.activeDunkId = dunkDef.id;
+    dunker.cooldown = 0.9;
 
     this.ball.activeSkill = skill;
-    this.ball.isOnFireBall = isPlayerOnFire(dunker, this.homeRelics);
+    this.ball.isOnFireBall = isFire;
 
     if (skill) {
       if (dunker.team === 'home') this.stats.homeSkillsUsed++;
       else this.stats.awaySkillsUsed++;
       const meta = SKILL_META[skill];
       this.hitStopTimer = 0.085;
-      this.triggerCutIn(dunker.data, dunker.team, meta.name, meta.enName, meta.color, meta.accent);
+      this.triggerCutIn(
+        dunker.data,
+        dunker.team,
+        `${dunkDef.code} ${dunkDef.name}`,
+        dunkDef.enName,
+        dunkDef.trailColor,
+        dunkDef.accentColor || meta.accent,
+      );
     }
   }
 
@@ -781,12 +848,35 @@ export class MatchEngine {
     const isAlleyOop = dunker.dunkSkill === 'sky_alley_oop';
     const isOnFire = isPlayerOnFire(dunker, this.homeRelics);
     const skillUsed = dunker.dunkSkill;
+    const dunkDef = getDunkById(dunker.activeDunkId ?? 1);
 
-    dunker.action = 'celebrate';
-    dunker.actionTimer = 0;
-    dunker.z = 26;
-    dunker.vz = 40;
+    dunker.dunkBodyRotation = 0;
+    dunker.dunkSpinScaleX = 1;
+    dunker.dunkBallScale = 1;
     dunker.dunkSkill = null;
+    dunker.activeDunkId = null;
+
+    if (dunkDef.impact === 'rim_hang_swing' || dunkDef.ballTrick === 'elbow_hang') {
+      dunker.rimHangTimer = 0.55;
+      dunker.action = 'dunk_flight';
+    } else {
+      dunker.action = 'celebrate';
+      dunker.actionTimer = 0;
+      dunker.z = 26;
+      dunker.vz = 40;
+    }
+
+    // Shockwave crater / lightning knocks nearby defenders back dramatically!
+    if (dunkDef.impact === 'shockwave_crater' || dunkDef.impact === 'blackhole_vortex' || dunkDef.impact === 'sonic_boom') {
+      for (const d of this.players) {
+        if (d.team !== dunker.team && Math.hypot(d.x - HOOP_X, d.y - HOOP_Y) < 130) {
+          d.action = 'ankle_broken';
+          d.actionTimer = 0.95;
+          d.vx = (d.x >= HOOP_X ? 1 : -1) * 145;
+          d.vy = 95;
+        }
+      }
+    }
 
     this.ball.ownerId = null;
     this.ball.flightMode = 'loose';
@@ -797,7 +887,7 @@ export class MatchEngine {
     this.ball.vy = 25;
     this.ball.vz = -180;
 
-    triggerRimDunkImpulse(this.hoop, skillUsed || isOnFire ? 1.45 : 1.05);
+    triggerRimDunkImpulse(this.hoop, dunkDef.tier === 'mythic' ? 1.85 : skillUsed || isOnFire ? 1.5 : 1.15);
 
     if (dunker.team === 'home') {
       this.stats.homeFgAtt++;
@@ -814,15 +904,25 @@ export class MatchEngine {
       skill: skillUsed,
       isAlleyOop,
       isOnFire,
+      dunkId: dunkDef.id,
+      dunkCode: dunkDef.code,
+      dunkName: dunkDef.name,
+      impact: dunkDef.impact,
+      trailColor: dunkDef.trailColor,
+      accentColor: dunkDef.accentColor,
     });
-    this.events.push({ type: 'camera_shake', trauma: skillUsed || isAlleyOop ? 0.95 : 0.72 });
-    this.hitStopTimer = 0.11;
+    this.events.push({
+      type: 'camera_shake',
+      trauma: dunkDef.impact === 'shatter_glass' || dunkDef.tier === 'mythic' ? 1.0 : 0.78,
+    });
+    this.hitStopTimer = dunkDef.tier === 'mythic' ? 0.13 : 0.1;
 
     this.handleBasketScored(
       dunker,
       2,
       isAlleyOop ? 'ALLEY-OOP' : 'DUNK',
       skillUsed,
+      dunkDef,
     );
   }
 
@@ -885,13 +985,15 @@ export class MatchEngine {
 
   private executeReceivePass(receiver: CourtPlayerState, wasAlleyOop: boolean): void {
     if (wasAlleyOop) {
-      // Mid-air catch STRAIGHT INTO ALLEY-OOP SLAM!
+      // Mid-air catch STRAIGHT INTO WILD ALLEY-OOP SLAM!
+      const oopDunk = pickRandomDunk('fire');
       receiver.dunkStartX = receiver.x;
       receiver.dunkStartY = receiver.y;
       receiver.dunkTargetX = HOOP_X;
       receiver.dunkTargetY = HOOP_Y + 10;
-      receiver.dunkProgress = 0.45;
+      receiver.dunkProgress = 0.28;
       receiver.dunkSkill = 'sky_alley_oop';
+      receiver.activeDunkId = oopDunk.id;
       receiver.action = 'dunk_flight';
       this.ball.ownerId = receiver.data.id;
       this.ball.flightMode = 'held';
@@ -1021,6 +1123,7 @@ export class MatchEngine {
     points: 2 | 3,
     playType: ScoreBannerState['playType'],
     skill: SkillId | null,
+    dunkDef?: DunkMoveDef,
   ): void {
     scorer.points += points;
     scorer.streak += 1;
@@ -1068,6 +1171,8 @@ export class MatchEngine {
     this.lastBuzzerTriggered = false;
     scorer.action = 'celebrate';
 
+    const isNewUnlock = dunkDef ? recordUnlockedDunk(dunkDef.id) : false;
+
     this.scoreBanner = {
       active: true,
       scoringTeam: scorer.team,
@@ -1076,21 +1181,22 @@ export class MatchEngine {
       pointsAdded: points,
       playType,
       skillUsed: skillName,
+      dunkCode: dunkDef?.code,
+      dunkName: dunkDef?.name,
+      dunkEnName: dunkDef?.enName,
+      isNewDunkUnlock: isNewUnlock,
       isOnFire,
-      timer: 1.35,
-      duration: 1.35,
+      timer: 1.45,
+      duration: 1.45,
     };
 
-    const tag =
-      playType === 'ALLEY-OOP'
-        ? '🚀 空中接力炸框'
-        : playType === 'DUNK'
-          ? '💥 暴力戰斧砸框'
-          : playType === 'BUZZER'
-            ? '⏱️ 壓哨絕殺'
-            : points === 3
-              ? '🎯 空心三分雨'
-              : '🏀 精準刷網';
+    const tag = dunkDef
+      ? `💥 ${dunkDef.code}【${dunkDef.name}】`
+      : playType === 'BUZZER'
+        ? '⏱️ 壓哨絕殺'
+        : points === 3
+          ? '🎯 空心三分雨'
+          : '🏀 精準刷網';
 
     const line = `${tag}！${scorer.data.name} "${scorer.data.nickname}" +${points}分${isOnFire ? ' 🔥 ON FIRE!!' : ''} (${this.homeScore}:${this.awayScore})`;
     this.addCommentary(line, isOnFire ? 'fire' : 'score');

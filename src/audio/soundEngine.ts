@@ -129,7 +129,7 @@ export class SoundEngine {
           if (ev.skill) this.playTone(760, 0.18, 'triangle', 0.09, 0.04);
           break;
         case 'dunk_slam':
-          this.playDunkSlam();
+          this.playDunkSlam(ev.impact);
           break;
         case 'swish':
           this.playSwish(ev.points === 3 || ev.isOnFire);
@@ -182,23 +182,34 @@ export class SoundEngine {
     osc.stop(now + 0.1);
   }
 
-  private playDunkSlam(): void {
+  private playDunkSlam(impact?: string): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    // Deep sub-bass rim slam!
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(180, now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + 0.32);
-    g.gain.setValueAtTime(0.28, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+    osc.frequency.setValueAtTime(195, now);
+    osc.frequency.exponentialRampToValueAtTime(30, now + 0.34);
+    g.gain.setValueAtTime(0.3, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
     osc.connect(g);
     g.connect(this.ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.36);
+    osc.stop(now + 0.38);
 
-    // Metallic rim rattle + crowd roar!
+    // Extra iconic audio layer per outrageous impact!
+    if (impact === 'shatter_glass') {
+      // Shimmering glass shatter crash!
+      this.playNoiseBurst(0.42, 4800, 0.24);
+      [1800, 2400, 3100, 1450].forEach((f, i) => this.playTone(f, 0.14, 'triangle', 0.08, i * 0.035));
+    } else if (impact === 'lightning_strike') {
+      this.playNoiseBurst(0.55, 650, 0.26);
+      this.playTone(1320, 0.2, 'sawtooth', 0.12);
+    } else if (impact === 'blackhole_vortex') {
+      this.playTone(90, 0.4, 'sine', 0.2);
+      this.playTone(620, 0.28, 'triangle', 0.1, 0.05);
+    }
+
     this.playTone(680, 0.22, 'triangle', 0.14);
     this.playNoiseBurst(0.75, 1100, 0.2);
     [523.3, 659.3, 784.0].forEach((f, i) => this.playTone(f, 0.18, 'square', 0.07, 0.08 + i * 0.07));
