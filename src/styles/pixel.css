@@ -1430,6 +1430,19 @@ body,
   gap: 10px;
 }
 
+.gallery-category-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.gallery-category-tabs .px-btn-mini {
+  padding: 7px 8px;
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .gallery-preview-row {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
@@ -1474,6 +1487,7 @@ body,
 .gallery-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  align-content: start;
   gap: 6px;
   overflow-y: auto;
   padding-right: 4px;

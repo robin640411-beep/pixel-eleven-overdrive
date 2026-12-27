@@ -219,6 +219,21 @@ export interface BallState {
   isBuzzerShot: boolean;
   dribblePhase: number;
   trail: BallTrailPoint[];
+  // Custom 30 Three-Point Flight & 40 Crossover Trick Fields
+  activeThreeId?: number | null;
+  shotStartX?: number;
+  shotStartY?: number;
+  shotStartZ?: number;
+  shotTargetX?: number;
+  shotTargetY?: number;
+  shotTargetZ?: number;
+  shotFlightDur?: number;
+  shotElapsed?: number;
+  ballScale?: number;
+  ballVisible?: boolean;
+  tetherFrom?: { x: number; y: number; z: number } | null;
+  portalEntry?: { x: number; y: number; z: number; alpha: number } | null;
+  portalExit?: { x: number; y: number; z: number; alpha: number } | null;
 }
 
 export interface Afterimage {
@@ -263,6 +278,18 @@ export interface CourtPlayerState {
   dunkSpinScaleX: number;
   dunkBallScale: number;
   rimHangTimer: number;
+  // 40-Crossover & 30-Three-Point Choreography States
+  activeCrossoverId: number | null;
+  crossoverProgress: number;
+  crossoverStartX: number;
+  crossoverStartY: number;
+  crossoverVictimId: string | null;
+  crossoverVictimX: number;
+  crossoverVictimY: number;
+  activeThreeReleaseId: number | null;
+  threeReleaseProgress: number;
+  threeOriginX: number;
+  threeOriginY: number;
   chemistryPartners: string[];
   afterimages: Afterimage[];
   points: number;

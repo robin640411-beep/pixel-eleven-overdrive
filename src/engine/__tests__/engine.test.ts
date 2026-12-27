@@ -7,7 +7,16 @@ import {
   RIM_Z,
   SIM_DT,
 } from '../constants';
+import {
+  CROSSOVER_CATALOG,
+  evaluateCrossoverChoreography,
+} from '../crossoverCatalog';
 import { DUNK_CATALOG, evaluateDunkChoreography } from '../dunkCatalog';
+import {
+  evaluateThreeFlight,
+  evaluateThreeShooterPose,
+  THREE_CATALOG,
+} from '../threeCatalog';
 import { MatchEngine, type MatchConfig } from '../matchEngine';
 import { createHoopSpring, launchBallisticArc, stepBasketballPhysics } from '../physics';
 import { CUP_OPPONENTS, STARTER_CLUBS } from '../../game/data/roster';
@@ -187,5 +196,53 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
       }
     }
     expect(sigs.size).toBe(100);
+  });
+
+  it('provides 40 unique physical crossover choreographies evaluating cleanly left & right', () => {
+    expect(CROSSOVER_CATALOG.length).toBe(40);
+    const sigs = new Set<string>();
+    for (const c of CROSSOVER_CATALOG) {
+      sigs.add(`${c.footwork}|${c.ballTrick}`);
+      for (const dir of [1, -1] as const) {
+        for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+          const ev = evaluateCrossoverChoreography(c, t, 560, HOOP_Y, 560 + dir * 70, HOOP_Y, dir);
+          expect(Number.isNaN(ev.x)).toBe(false);
+          expect(Number.isNaN(ev.y)).toBe(false);
+          expect(Number.isNaN(ev.z)).toBe(false);
+          expect(Number.isNaN(ev.ballX)).toBe(false);
+          expect(Number.isNaN(ev.ballZ)).toBe(false);
+        }
+      }
+    }
+    expect(sigs.size).toBe(40);
+  });
+
+  it('provides 30 unique physical three-point shots with distinct release poses and 3D flight paths', () => {
+    expect(THREE_CATALOG.length).toBe(30);
+    const sigs = new Set<string>();
+    for (const m of THREE_CATALOG) {
+      sigs.add(`${m.releaseStyle}|${m.flightStyle}`);
+      for (const t of [0, 0.35, 0.5, 0.75, 1]) {
+        const pose = evaluateThreeShooterPose(m, t, 1);
+        expect(Number.isNaN(pose.offsetX)).toBe(false);
+        expect(Number.isNaN(pose.z)).toBe(false);
+
+        const flR = evaluateThreeFlight(m, t, 720, HOOP_Y, 44, RIGHT_HOOP_X, HOOP_Y, RIM_Z);
+        const flL = evaluateThreeFlight(m, t, 400, HOOP_Y, 44, LEFT_HOOP_X, HOOP_Y, RIM_Z);
+        for (const fl of [flR, flL]) {
+          expect(Number.isNaN(fl.x)).toBe(false);
+          expect(Number.isNaN(fl.y)).toBe(false);
+          expect(Number.isNaN(fl.z)).toBe(false);
+        }
+      }
+    }
+    expect(sigs.size).toBe(30);
+
+    // Verify Wormhole Portal 3-pointer hides the ball mid-warp and opens both portals!
+    const portalThree = THREE_CATALOG.find((m) => m.flightStyle === 'wormhole_portal')!;
+    const midWarp = evaluateThreeFlight(portalThree, 0.5, 720, HOOP_Y, 44, RIGHT_HOOP_X, HOOP_Y, RIM_Z);
+    expect(midWarp.ballVisible).toBe(false);
+    expect(midWarp.entryPortal).toBeDefined();
+    expect(midWarp.exitPortal).toBeDefined();
   });
 });

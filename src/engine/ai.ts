@@ -16,7 +16,9 @@ import {
   HOOP_Y,
   isBehindThreePointArc,
 } from './constants';
+import { evaluateCrossoverChoreography, getCrossoverById } from './crossoverCatalog';
 import { evaluateDunkChoreography, getDunkById } from './dunkCatalog';
+import { evaluateThreeShooterPose, getThreeById } from './threeCatalog';
 
 export interface BasketballAiContext {
   ball: BallState;
@@ -108,7 +110,7 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
   }
 
   // 2. Shot Block check by leaping defenders!
-  if (ball.ownerId === null && ball.flightMode === 'shot' && ball.vz > 40) {
+  if (ball.ownerId === null && ball.flightMode === 'shot' && ball.ballVisible !== false && ball.vz > 40) {
     const defenders = players.filter((p) => p.team !== offenseTeam && p.cooldown <= 0);
     for (const def of defenders) {
       const dist = Math.hypot(ball.x - def.x, ball.y - def.y);
@@ -251,8 +253,131 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
       continue;
     }
 
-    p.dunkBodyRotation = 0;
-    p.dunkSpinScaleX = 1;
+    // SIDE-PROFILE 40-CROSSOVER CHOREOGRAPHY STATE!
+    if (p.action === 'crossover' && p.activeCrossoverId !== null) {
+      const moveDef = getCrossoverById(p.activeCrossoverId);
+      const dir = getAttackDir(p.team);
+      p.crossoverProgress += dt / Math.max(0.32, moveDef.duration);
+      const t = Math.min(1, p.crossoverProgress);
+      const ev = evaluateCrossoverChoreography(
+        moveDef,
+        t,
+        p.crossoverStartX,
+        p.crossoverStartY,
+        p.crossoverVictimX,
+        p.crossoverVictimY,
+        dir,
+      );
+
+      p.x = ev.x;
+      p.y = ev.y;
+      p.z = ev.z;
+      clampInCourt(p);
+      p.dunkBodyRotation = ev.bodyRotation;
+      p.dunkSpinScaleX = ev.spinScaleX;
+      p.facingX = dir;
+
+      if (ball.ownerId === p.data.id) {
+        ball.x = ev.ballX;
+        ball.y = ev.ballY;
+        ball.z = ev.ballZ;
+        ball.rotAngle += dt * 20;
+        ball.ballScale = ev.ballScale;
+        ball.ballVisible = ev.ballVisible;
+        ball.tetherFrom = ev.tetherFrom ?? null;
+        if (ev.ballVisible) {
+          ball.trail.push({
+            x: ev.ballX,
+            y: ev.ballY,
+            z: ev.ballZ,
+            color: moveDef.trailColor,
+            size: 5.5 * ev.ballScale,
+            alpha: 0.85,
+          });
+          if (ball.trail.length > 22) ball.trail.shift();
+        }
+      }
+
+      if (Math.random() < 0.65) {
+        p.afterimages.push({
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          facingX: p.facingX,
+          action: 'crossover',
+          alpha: 0.68,
+          color: moveDef.trailColor,
+        });
+      }
+
+      const victim = p.crossoverVictimId
+        ? players.find((v) => v.data.id === p.crossoverVictimId)
+        : null;
+      if (victim && victim.action === 'ankle_broken') {
+        victim.dunkBodyRotation = ev.victimRotation;
+        victim.dunkSpinScaleX = ev.victimSpinX;
+      }
+
+      if (t >= 1) {
+        p.activeCrossoverId = null;
+        p.crossoverVictimId = null;
+        p.dunkBodyRotation = 0;
+        p.dunkSpinScaleX = 1;
+        p.z = 0;
+        p.action = 'dribble';
+        p.actionTimer = 0;
+        if (ball.ownerId === p.data.id) {
+          ball.ballScale = 1;
+          ball.ballVisible = true;
+          ball.tetherFrom = null;
+        }
+      }
+      continue;
+    }
+
+    // SIDE-PROFILE 30-THREE-POINTER RELEASE POSE STATE!
+    if (p.action === 'jump_shot' && p.activeThreeReleaseId !== null) {
+      const threeDef = getThreeById(p.activeThreeReleaseId);
+      const dir = getAttackDir(p.team);
+      p.threeReleaseProgress += dt / Math.max(0.28, threeDef.releaseDuration);
+      const t = Math.min(1, p.threeReleaseProgress);
+      const pose = evaluateThreeShooterPose(threeDef, t, dir);
+
+      p.x = p.threeOriginX + pose.offsetX;
+      p.y = p.threeOriginY + pose.offsetY;
+      clampInCourt(p);
+      p.z = pose.z;
+      p.dunkBodyRotation = pose.bodyRotation;
+      p.dunkSpinScaleX = pose.spinScaleX;
+      p.facingX = pose.facingFlip ? -dir : dir;
+
+      if (Math.random() < 0.48) {
+        p.afterimages.push({
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          facingX: p.facingX,
+          action: 'jump_shot',
+          alpha: 0.55,
+          color: threeDef.trailColor,
+        });
+      }
+
+      if (t >= 1) {
+        p.activeThreeReleaseId = null;
+        p.dunkBodyRotation = 0;
+        p.dunkSpinScaleX = 1;
+        p.z = 0;
+        p.action = 'idle';
+        p.actionTimer = 0;
+      }
+      continue;
+    }
+
+    if (p.action !== 'ankle_broken') {
+      p.dunkBodyRotation = 0;
+      p.dunkSpinScaleX = 1;
+    }
     p.dunkBallScale = 1;
 
     if (p.rimHangTimer > 0) {
@@ -286,7 +411,11 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
       p.vx *= Math.pow(0.88, dt * 60);
       p.vy *= Math.pow(0.88, dt * 60);
       clampInCourt(p);
-      if (p.actionTimer <= 0) p.action = 'idle';
+      if (p.actionTimer <= 0) {
+        p.action = 'idle';
+        p.dunkBodyRotation = 0;
+        p.dunkSpinScaleX = 1;
+      }
       continue;
     }
 
@@ -410,19 +539,14 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
       return;
     }
 
-    // 3. ANKLE BREAKER CROSSOVER 1v1!
-    if (nearestDef && nearestDefDist < 46 && nearestDef.action !== 'ankle_broken') {
+    // 3. ANKLE BREAKER 40-CROSSOVER 1v1!
+    if (nearestDef && nearestDefDist < 54 && nearestDef.action !== 'ankle_broken') {
       const hasAnkleRelic = p.team === 'home' && ctx.homeRelics.has('ankle_reaper');
       const hasAnkleSkill = p.data.skill === 'ankle_breaker' && p.skillCooldown <= 0;
       const crossChance =
-        (hasAnkleSkill ? 0.56 : 0.14) * tacMeta.isoBias * (hasAnkleRelic ? 1.85 : 1);
-      if (Math.random() < crossChance * dt * 4.2) {
+        (hasAnkleSkill ? 0.62 : 0.24) * tacMeta.isoBias * (hasAnkleRelic ? 1.85 : 1);
+      if (Math.random() < crossChance * dt * 4.6) {
         if (hasAnkleSkill) p.skillCooldown = 20;
-        p.action = 'crossover';
-        p.actionTimer = 0.34;
-        p.vx = dir * 210;
-        p.vy = (p.y > HOOP_Y ? -1 : 1) * 125;
-        p.cooldown = 0.38;
         ctx.onAnkleBreaker(p, nearestDef);
         return;
       }

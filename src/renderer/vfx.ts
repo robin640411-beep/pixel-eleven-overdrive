@@ -8,7 +8,9 @@ import {
   RIGHT_HOOP_X,
   RIM_Z,
 } from '../engine/constants';
+import type { CrossoverBallTrick } from '../engine/crossoverCatalog';
 import type { DunkImpactFinish } from '../engine/dunkCatalog';
+import type { ThreeSwishFinish } from '../engine/threeCatalog';
 import type { CourtTheme, SkillId } from '../game/types';
 
 export interface PixelParticle {
@@ -233,15 +235,79 @@ export class VfxSystem {
     });
   }
 
-  spawnSwishSparkles(hoopSide: 'left' | 'right', points: 2 | 3, isOnFire: boolean): void {
+  spawnSwishSparkles(
+    hoopSide: 'left' | 'right',
+    points: 2 | 3,
+    isOnFire: boolean,
+    threeCode?: string,
+    threeName?: string,
+    swishFinish?: ThreeSwishFinish,
+    trailColor?: string,
+    accentColor?: string,
+  ): void {
     const hx = hoopSide === 'left' ? LEFT_HOOP_X : RIGHT_HOOP_X;
     const rimScreenY = HOOP_Y - RIM_Z * 0.72;
-    const colors = isOnFire
-      ? ['#ff4d2e', '#facc15', '#ffffff']
-      : points === 3
-        ? ['#c084fc', '#22d3ee', '#ffffff', '#facc15']
-        : ['#fde047', '#ffffff'];
-    const count = points === 3 || isOnFire ? 34 : 16;
+    const dest = this.getDestruct(hoopSide);
+
+    if (swishFinish === 'inferno_swish') {
+      dest.infernoPillarTimer = 0.85;
+    } else if (swishFinish === 'portal_confetti') {
+      dest.blackholeTimer = 0.72;
+      const rainbow = ['#ff4d2e', '#facc15', '#22c55e', '#38bdf8', '#a855f7', '#ec4899'];
+      for (let i = 0; i < 42; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 60 + Math.random() * 200;
+        this.particles.push({
+          x: hx,
+          y: HOOP_Y,
+          z: RIM_Z + 6,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          vz: 80 + Math.random() * 170,
+          gravity: 220,
+          size: 4,
+          color: rainbow[i % rainbow.length],
+          alpha: 1,
+          life: 0.9 + Math.random() * 0.5,
+          maxLife: 1.4,
+          glow: true,
+        });
+      }
+    } else if (swishFinish === 'sonic_shatter') {
+      for (let k = 0; k < 3; k++) {
+        this.rings.push({
+          x: hx,
+          y: rimScreenY,
+          radius: 8 + k * 18,
+          maxRadius: 135,
+          color: k % 2 === 0 ? '#22d3ee' : '#ffffff',
+          alpha: 1,
+          lineWidth: 3.5,
+        });
+      }
+    } else if (swishFinish === 'vortex_cyclone') {
+      for (let k = 0; k < 2; k++) {
+        this.rings.push({
+          x: hx,
+          y: rimScreenY,
+          radius: 10 + k * 16,
+          maxRadius: 120,
+          color: k === 0 ? '#38bdf8' : '#c084fc',
+          alpha: 1,
+          lineWidth: 4,
+        });
+      }
+    }
+
+    const colors =
+      trailColor && accentColor
+        ? [trailColor, accentColor, '#ffffff']
+        : isOnFire
+          ? ['#ff4d2e', '#facc15', '#ffffff']
+          : points === 3
+            ? ['#c084fc', '#22d3ee', '#ffffff', '#facc15']
+            : ['#fde047', '#ffffff'];
+    const count = points === 3 || isOnFire ? 36 : 16;
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 40 + Math.random() * 165;
@@ -265,17 +331,20 @@ export class VfxSystem {
       x: hx,
       y: rimScreenY,
       radius: 6,
-      maxRadius: points === 3 ? 88 : 54,
-      color: points === 3 ? '#c084fc' : '#facc15',
+      maxRadius: points === 3 ? 96 : 54,
+      color: trailColor ?? (points === 3 ? '#c084fc' : '#facc15'),
       alpha: 0.95,
-      lineWidth: 3,
+      lineWidth: 3.5,
     });
-    this.spawnCallout(
-      hx,
-      rimScreenY - 14,
-      isOnFire ? '🔥 ON FIRE SWISH!' : points === 3 ? '🎯 SPLASH +3!' : 'SWISH +2!',
-      points === 3 ? '#f0abfc' : '#fde047',
-    );
+    const label =
+      threeCode && threeName
+        ? `🎯 ${threeCode} ${threeName}`
+        : isOnFire
+          ? '🔥 ON FIRE SWISH!'
+          : points === 3
+            ? '🎯 SPLASH +3!'
+            : 'SWISH +2!';
+    this.spawnCallout(hx, rimScreenY - 16, label, accentColor ?? (points === 3 ? '#f0abfc' : '#fde047'));
   }
 
   spawnRimClang(hoopSide: 'left' | 'right'): void {
@@ -326,48 +395,75 @@ export class VfxSystem {
     this.spawnCallout(x, y - 56, isSkill ? '🖐️ REJECTED!! 釘板大帽' : '🖐️ BLOCKED!', '#34d399');
   }
 
-  spawnAnkleBreak(x: number, y: number): void {
-    for (let i = 0; i < 22; i++) {
+  spawnAnkleBreak(
+    x: number,
+    y: number,
+    moveCode?: string,
+    moveName?: string,
+    ballTrick?: CrossoverBallTrick,
+    trailColor?: string,
+    accentColor?: string,
+  ): void {
+    const c1 = trailColor ?? '#22d3ee';
+    const c2 = accentColor ?? '#facc15';
+    const count = ballTrick === 'vanish_shoe_pop' ? 34 : 24;
+    for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = 50 + Math.random() * 150;
+      const spd = 50 + Math.random() * 165;
       this.particles.push({
         x,
         y,
         z: 8,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        vz: 60 + Math.random() * 110,
+        vz: 70 + Math.random() * 125,
         gravity: 340,
-        size: 3,
-        color: i % 2 === 0 ? '#22d3ee' : '#facc15',
+        size: ballTrick === 'vanish_shoe_pop' && i < 2 ? 6 : 3,
+        color: ballTrick === 'vanish_shoe_pop' && i < 2 ? '#ffffff' : i % 2 === 0 ? c1 : c2,
         alpha: 1,
-        life: 0.5,
-        maxLife: 0.5,
+        life: 0.55 + Math.random() * 0.35,
+        maxLife: 0.9,
         glow: true,
       });
     }
-    this.rings.push({ x, y, radius: 6, maxRadius: 58, color: '#22d3ee', alpha: 0.95, lineWidth: 3 });
-    this.spawnCallout(x, y - 34, '⚡ ANKLE BREAKER!!', '#22d3ee');
+    this.rings.push({ x, y, radius: 6, maxRadius: 68, color: c1, alpha: 0.95, lineWidth: 3.5 });
+    const label =
+      ballTrick === 'vanish_shoe_pop'
+        ? `👟 ${moveCode ?? ''} 晃到飛鞋!!`
+        : ballTrick === 'nutmeg_tunnel'
+          ? `⚡ ${moveCode ?? ''} 穿襠羞辱!!`
+          : moveCode && moveName
+            ? `⚡ ${moveCode} ${moveName}`
+            : '⚡ ANKLE BREAKER!!';
+    this.spawnCallout(x, y - 36, label, c2);
   }
 
-  spawnShotRelease(x: number, y: number, skill: SkillId | null, isOnFire: boolean): void {
-    if (!skill && !isOnFire) return;
-    const color = isOnFire ? '#ff4d2e' : skill === 'stepback_three' ? '#c084fc' : '#facc15';
-    for (let i = 0; i < 16; i++) {
+  spawnShotRelease(
+    x: number,
+    y: number,
+    skill: SkillId | null,
+    isOnFire: boolean,
+    customColor?: string,
+  ): void {
+    if (!skill && !isOnFire && !customColor) return;
+    const color =
+      customColor ?? (isOnFire ? '#ff4d2e' : skill === 'stepback_three' ? '#c084fc' : '#facc15');
+    for (let i = 0; i < 18; i++) {
       const ang = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * 115;
       this.particles.push({
         x,
         y,
         z: 28,
-        vx: Math.cos(ang) * (40 + Math.random() * 110),
-        vy: Math.sin(ang) * (40 + Math.random() * 110),
-        vz: 40 + Math.random() * 90,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        vz: 40 + Math.random() * 95,
         gravity: 220,
         size: 3,
         color,
         alpha: 1,
-        life: 0.4,
-        maxLife: 0.4,
+        life: 0.42,
+        maxLife: 0.42,
         glow: true,
       });
     }

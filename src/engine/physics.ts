@@ -10,6 +10,7 @@ import {
   RIM_RADIUS,
   RIM_Z,
 } from './constants';
+import { evaluateThreeFlight, getThreeById } from './threeCatalog';
 
 export interface HoopSpringState {
   rimFlex: number;
@@ -126,6 +127,104 @@ export function stepBasketballPhysics(
       ball.trail = ball.trail
         .map((pt) => ({ ...pt, alpha: pt.alpha - dt * 5 }))
         .filter((pt) => pt.alpha > 0.04);
+    }
+    return result;
+  }
+
+  // CUSTOM 30-THREE-POINTER FLIGHT CHOREOGRAPHY (Rainbow, Laser, Boomerang, Meteor, Wormhole Portal!)
+  if (
+    ball.flightMode === 'shot' &&
+    ball.activeThreeId != null &&
+    ball.shotFlightDur &&
+    ball.shotStartX != null &&
+    ball.shotStartY != null &&
+    ball.shotStartZ != null &&
+    ball.shotTargetX != null &&
+    ball.shotTargetY != null &&
+    ball.shotTargetZ != null
+  ) {
+    const threeDef = getThreeById(ball.activeThreeId);
+    const prevX = ball.x;
+    const prevY = ball.y;
+    const prevZCustom = ball.z;
+    ball.shotElapsed = (ball.shotElapsed ?? 0) + dt;
+    const u = Math.min(1, ball.shotElapsed / Math.max(0.22, ball.shotFlightDur));
+    const ev = evaluateThreeFlight(
+      threeDef,
+      u,
+      ball.shotStartX,
+      ball.shotStartY,
+      ball.shotStartZ,
+      ball.shotTargetX,
+      ball.shotTargetY,
+      ball.shotTargetZ,
+    );
+
+    ball.x = ev.x;
+    ball.y = ev.y;
+    ball.z = ev.z;
+    ball.vx = (ev.x - prevX) / Math.max(0.001, dt);
+    ball.vy = (ev.y - prevY) / Math.max(0.001, dt);
+    ball.vz = (ev.z - prevZCustom) / Math.max(0.001, dt);
+    ball.rotAngle += dt * 18;
+    ball.ballScale = ev.ballScale;
+    ball.ballVisible = ev.ballVisible;
+    ball.portalEntry = ev.entryPortal ?? null;
+    ball.portalExit = ev.exitPortal ?? null;
+
+    if (ev.ballVisible) {
+      ball.trail.push({
+        x: ball.x,
+        y: ball.y,
+        z: ball.z,
+        color: ball.isOnFireBall ? '#ff4d2e' : threeDef.trailColor,
+        size: 7.5 * ev.ballScale,
+        alpha: 0.96,
+      });
+      if (ball.trail.length > 30) ball.trail.shift();
+    }
+    for (let i = ball.trail.length - 1; i >= 0; i--) {
+      ball.trail[i].alpha -= dt * 2.4;
+      if (ball.trail[i].alpha <= 0.03) ball.trail.splice(i, 1);
+    }
+
+    if (u >= 1) {
+      const targetHoopX = getTargetHoopX(shootingTeam);
+      const hoopSide: 'left' | 'right' = targetHoopX === LEFT_HOOP_X ? 'left' : 'right';
+      const activeHoop = hoopSide === 'left' ? leftHoop : rightHoop;
+      ball.ballScale = 1;
+      ball.ballVisible = true;
+      ball.portalEntry = null;
+      ball.portalExit = null;
+
+      if (ball.shotWillMake) {
+        ball.x = targetHoopX;
+        ball.y = HOOP_Y;
+        ball.vx *= 0.12;
+        ball.vy *= 0.12;
+        ball.vz = -160;
+        ball.flightMode = 'loose';
+        triggerNetSwishImpulse(activeHoop, threeDef.tier === 'mythic' ? 1.7 : 1.4);
+        result.madeBasket = true;
+        result.hoopSide = hoopSide;
+        return result;
+      } else {
+        ball.activeThreeId = null;
+        triggerRimClangImpulse(activeHoop);
+        const inwardDir = hoopSide === 'right' ? -1 : 1;
+        const bounceSpd = 95 + Math.random() * 95;
+        ball.vx = inwardDir * bounceSpd;
+        ball.vy = (Math.random() - 0.5) * 140;
+        ball.vz = 175 + Math.random() * 85;
+        ball.z = RIM_Z + 2;
+        ball.flightMode = 'rebound';
+        ball.activeSkill = null;
+        ball.isOnFireBall = false;
+        ball.isBuzzerShot = false;
+        result.rimMissed = true;
+        result.hoopSide = hoopSide;
+        return result;
+      }
     }
     return result;
   }

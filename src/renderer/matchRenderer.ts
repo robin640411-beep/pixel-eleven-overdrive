@@ -6,6 +6,7 @@ import {
   BALL_RADIUS,
   COURT_H,
   COURT_W,
+  getAttackDir,
   getTargetHoopX,
   HOOP_Y,
   LEFT_HOOP_X,
@@ -16,7 +17,9 @@ import {
   RIM_RADIUS,
   RIM_Z,
 } from '../engine/constants';
+import { evaluateCrossoverChoreography, getCrossoverById } from '../engine/crossoverCatalog';
 import { evaluateDunkChoreography, getDunkById } from '../engine/dunkCatalog';
+import { evaluateThreeShooterPose, getThreeById } from '../engine/threeCatalog';
 import type { EngineVisualEvent, MatchEngine } from '../engine/matchEngine';
 import type { HoopSpringState } from '../engine/physics';
 import type { CourtPlayerState, CourtTheme, TeamKit } from '../game/types';
@@ -293,8 +296,17 @@ export class MatchRenderer {
           this.hypeFlashTimer = 1.5;
           break;
         case 'swish':
-          this.vfx.spawnSwishSparkles(ev.hoopSide, ev.points, ev.isOnFire);
-          this.hypeFlashTimer = ev.points === 3 || ev.isOnFire ? 1.1 : 0.5;
+          this.vfx.spawnSwishSparkles(
+            ev.hoopSide,
+            ev.points,
+            ev.isOnFire,
+            ev.threeCode,
+            ev.threeName,
+            ev.swishFinish,
+            ev.trailColor,
+            ev.accentColor,
+          );
+          this.hypeFlashTimer = ev.points === 3 || ev.isOnFire ? 1.15 : 0.5;
           break;
         case 'rim_clang':
           this.vfx.spawnRimClang(ev.hoopSide);
@@ -304,10 +316,18 @@ export class MatchRenderer {
           this.hypeFlashTimer = 0.9;
           break;
         case 'ankle_broken':
-          this.vfx.spawnAnkleBreak(ev.x, ev.y);
+          this.vfx.spawnAnkleBreak(
+            ev.x,
+            ev.y,
+            ev.moveCode,
+            ev.moveName,
+            ev.ballTrick,
+            ev.trailColor,
+            ev.accentColor,
+          );
           break;
         case 'shot_release':
-          this.vfx.spawnShotRelease(ev.x, ev.y, ev.skill, ev.isOnFire);
+          this.vfx.spawnShotRelease(ev.x, ev.y, ev.skill, ev.isOnFire, ev.trailColor);
           break;
         case 'pass_beam':
           this.vfx.spawnPassBeam(ev.fromX, ev.fromY, ev.toX, ev.toY, ev.color, ev.isAlleyOop);
@@ -685,7 +705,7 @@ export class MatchRenderer {
     }
 
     const dunker = engine.players.find((p) => p.action === 'dunk_flight');
-    const activeBallScale = dunker ? dunker.dunkBallScale : 1;
+    const activeBallScale = dunker ? dunker.dunkBallScale : (engine.ball.ballScale ?? 1);
 
     items.push({
       y: engine.ball.y + (engine.ball.flightMode === 'shot' ? 8 : 2),
@@ -700,6 +720,10 @@ export class MatchRenderer {
           engine.ball.isOnFireBall,
           engine.ball.trail,
           activeBallScale,
+          engine.ball.ballVisible !== false,
+          engine.ball.tetherFrom ?? null,
+          engine.ball.portalEntry ?? null,
+          engine.ball.portalExit ?? null,
         ),
     });
 
@@ -788,14 +812,16 @@ export class MatchRenderer {
     }
     ctx.restore();
 
-    // Side-profile 100-dunk props (teleport clones, double-jump ring, cape, wind vortex, zero-G charge)
+    // Side-profile 100-dunk, 40-crossover, and 30-three-point visual props!
     let showCape = false;
     let showWindVortex = false;
     let showHoverCharge = false;
     let dunkTrailColor = '#ff4d2e';
+    let moveAuraColor: string | null = null;
     if (p.action === 'dunk_flight' && p.activeDunkId !== null) {
       const dDef = getDunkById(p.activeDunkId);
       dunkTrailColor = dDef.trailColor;
+      moveAuraColor = dDef.trailColor;
       const ev = evaluateDunkChoreography(
         dDef,
         p.dunkProgress,
@@ -835,12 +861,81 @@ export class MatchRenderer {
         ctx.stroke();
         ctx.restore();
       }
+    } else if (p.action === 'crossover' && p.activeCrossoverId !== null) {
+      const cDef = getCrossoverById(p.activeCrossoverId);
+      moveAuraColor = cDef.trailColor;
+      const ev = evaluateCrossoverChoreography(
+        cDef,
+        p.crossoverProgress,
+        p.crossoverStartX,
+        p.crossoverStartY,
+        p.crossoverVictimX,
+        p.crossoverVictimY,
+        getAttackDir(p.team),
+      );
+      showWindVortex = ev.showVortex;
+
+      for (const cl of ev.clonePositions) {
+        ctx.save();
+        ctx.globalAlpha = cl.alpha;
+        this.drawCharacterAt(
+          ctx,
+          sprites,
+          'crossover',
+          'hype',
+          cl.x,
+          cl.y,
+          cl.z,
+          p.facingX,
+          p.data.appearance.heightScale,
+          p.animTime,
+          cDef.accentColor,
+        );
+        ctx.restore();
+      }
+      if (ev.showBoostRing) {
+        ctx.save();
+        ctx.strokeStyle = cDef.accentColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y + 4, 24, 9, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (ev.showVanishSparks) {
+        ctx.save();
+        ctx.fillStyle = cDef.accentColor;
+        for (let i = 0; i < 6; i++) {
+          const ang = this.time * 18 + (i * Math.PI) / 3;
+          ctx.fillRect(
+            Math.round(p.x + p.facingX * 14 + Math.cos(ang) * 14),
+            Math.round(p.y - p.z * 0.72 - 14 + Math.sin(ang) * 12),
+            4,
+            4,
+          );
+        }
+        ctx.restore();
+      }
+    } else if (p.action === 'jump_shot' && p.activeThreeReleaseId !== null) {
+      const tDef = getThreeById(p.activeThreeReleaseId);
+      moveAuraColor = tDef.trailColor;
+      const poseEval = evaluateThreeShooterPose(tDef, p.threeReleaseProgress, getAttackDir(p.team));
+      showHoverCharge = poseEval.showChargeAura;
+      if (poseEval.showStepbackDust) {
+        ctx.save();
+        ctx.strokeStyle = tDef.accentColor;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(p.x + p.facingX * 12, p.y + 4, 22, 8, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     const auraColor = onFire
       ? '#ff4d2e'
-      : p.action === 'dunk_flight'
-        ? dunkTrailColor
+      : moveAuraColor
+        ? moveAuraColor
         : isOverdrive || p.subBuffTimer > 0
           ? '#facc15'
           : null;
@@ -1004,7 +1099,48 @@ export class MatchRenderer {
     isOnFireBall: boolean,
     trail: Array<{ x: number; y: number; z: number; color: string; size: number; alpha: number }>,
     ballScale = 1,
+    ballVisible = true,
+    tetherFrom: { x: number; y: number; z: number } | null = null,
+    portalEntry: { x: number; y: number; z: number; alpha: number } | null = null,
+    portalExit: { x: number; y: number; z: number; alpha: number } | null = null,
   ): void {
+    // Swirling Wormhole Portals for Wormhole Portal 3-Pointers!
+    for (const portal of [portalEntry, portalExit]) {
+      if (!portal) continue;
+      const py = portal.y - portal.z * 0.72;
+      ctx.save();
+      ctx.globalAlpha = portal.alpha;
+      ctx.fillStyle = '#09051a';
+      ctx.strokeStyle = '#a855f7';
+      ctx.shadowColor = '#e879f9';
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(portal.x, py, 16 + Math.sin(this.time * 24) * 3, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(portal.x, py, 9, 13, this.time * 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Glowing Yo-Yo Energy Tether for Yo-Yo Crossover Tricks!
+    if (tetherFrom && ballVisible) {
+      ctx.save();
+      ctx.strokeStyle = '#e879f9';
+      ctx.shadowColor = '#c084fc';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(tetherFrom.x, tetherFrom.y - tetherFrom.z * 0.72);
+      ctx.lineTo(x, y - z * 0.72);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     for (let i = 0; i < trail.length; i++) {
       const pt = trail[i];
       const py = pt.y - pt.z * 0.72;
@@ -1019,6 +1155,8 @@ export class MatchRenderer {
       ctx.fillRect(Math.round(pt.x - s / 2), Math.round(py - s / 2), s, s);
       ctx.restore();
     }
+
+    if (!ballVisible) return;
 
     const sh = Math.max(0.3, 1 - z / 150);
     ctx.fillStyle = `rgba(0, 0, 0, ${0.42 * sh})`;
