@@ -1,3 +1,4 @@
+import { isPlayerOnFire } from '../engine/ai';
 import {
   ARC_RADIUS,
   ARENA_MARGIN_X,
@@ -5,21 +6,22 @@ import {
   BALL_RADIUS,
   COURT_H,
   COURT_W,
-  HOOP_X,
+  getTargetHoopX,
   HOOP_Y,
+  LEFT_HOOP_X,
   PAINT_BOTTOM,
-  PAINT_LEFT,
-  PAINT_RIGHT,
+  PAINT_DEPTH,
   PAINT_TOP,
+  RIGHT_HOOP_X,
   RIM_RADIUS,
   RIM_Z,
 } from '../engine/constants';
-import { isPlayerOnFire } from '../engine/ai';
 import { evaluateDunkChoreography, getDunkById } from '../engine/dunkCatalog';
 import type { EngineVisualEvent, MatchEngine } from '../engine/matchEngine';
+import type { HoopSpringState } from '../engine/physics';
 import type { CourtPlayerState, CourtTheme, TeamKit } from '../game/types';
 import { CourtCamera } from './camera';
-import { sharedSpriteBank } from './spriteBaker';
+import { sharedSpriteBank, type FaceMood, type PlayerSpriteSet, type SpritePoseKey } from './spriteBaker';
 import { VfxSystem } from './vfx';
 
 interface Spectator {
@@ -44,8 +46,8 @@ interface CourtPalette {
 const COURT_PALETTES: Record<CourtTheme, CourtPalette> = {
   sunset_cage: {
     outerBg: '#1c1512',
-    floorA: '#3f3b38',
-    floorB: '#383431',
+    floorA: '#433d38',
+    floorB: '#3a3531',
     paintFill: '#b45309',
     lineColor: 'rgba(254, 243, 199, 0.9)',
     arcGlow: '#f97316',
@@ -53,9 +55,9 @@ const COURT_PALETTES: Record<CourtTheme, CourtPalette> = {
     spotlightAlpha: 0.2,
   },
   neon_rooftop: {
-    outerBg: '#0b081a',
+    outerBg: '#090617',
     floorA: '#1e1b4b',
-    floorB: '#18163e',
+    floorB: '#17153d',
     paintFill: '#6d28d9',
     lineColor: '#22d3ee',
     arcGlow: '#ec4899',
@@ -65,7 +67,7 @@ const COURT_PALETTES: Record<CourtTheme, CourtPalette> = {
   harbor_storm: {
     outerBg: '#040914',
     floorA: '#1e293b',
-    floorB: '#172030',
+    floorB: '#162030',
     paintFill: '#0369a1',
     lineColor: 'rgba(186, 230, 253, 0.9)',
     arcGlow: '#38bdf8',
@@ -74,8 +76,8 @@ const COURT_PALETTES: Record<CourtTheme, CourtPalette> = {
   },
   starlight_dome: {
     outerBg: '#060a18',
-    floorA: '#c28b4e',
-    floorB: '#b57d42',
+    floorA: '#c68e50',
+    floorB: '#b77f42',
     paintFill: '#1e3a8a',
     lineColor: '#ffffff',
     arcGlow: '#facc15',
@@ -91,7 +93,7 @@ export class MatchRenderer {
   private crowd: Spectator[] = [];
   private time = 0;
   private hypeFlashTimer = 0;
-  megaHeadMode = false; // default is already heroic NBA Jam big-head; true = hilarious MAX cheat-code giant head!
+  megaHeadMode = true;
 
   constructor(
     private theme: CourtTheme,
@@ -99,11 +101,11 @@ export class MatchRenderer {
     private awayKit: TeamKit,
   ) {
     this.vfx = new VfxSystem(theme);
-    this.courtCache = this.bakeStaticCourt(theme);
+    this.courtCache = this.bakeStaticFullCourt(theme);
     this.generateCrowd(homeKit, awayKit);
   }
 
-  private bakeStaticCourt(theme: CourtTheme): HTMLCanvasElement {
+  private bakeStaticFullCourt(theme: CourtTheme): HTMLCanvasElement {
     const pal = COURT_PALETTES[theme];
     const totalW = COURT_W + ARENA_MARGIN_X * 2;
     const totalH = COURT_H + ARENA_MARGIN_Y * 2;
@@ -116,99 +118,109 @@ export class MatchRenderer {
     ctx.fillStyle = pal.outerBg;
     ctx.fillRect(0, 0, totalW, totalH);
 
-    // Top background scenery (chainlink fence / neon rooftop skyline / harbor containers / arena stands)
+    // Rich NBA Jam Upper Scenery / Bleachers Band!
     if (theme === 'sunset_cage') {
       ctx.fillStyle = '#451a03';
-      ctx.fillRect(0, 0, totalW, ARENA_MARGIN_Y + 26);
-      // Chainlink fence pattern
+      ctx.fillRect(0, 0, totalW, ARENA_MARGIN_Y + 12);
       ctx.strokeStyle = 'rgba(255,255,255,0.12)';
       ctx.lineWidth = 1;
-      for (let x = 0; x < totalW; x += 14) {
+      for (let x = 0; x < totalW; x += 16) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
-        ctx.lineTo(x + 36, ARENA_MARGIN_Y + 26);
+        ctx.lineTo(x + 36, ARENA_MARGIN_Y + 12);
         ctx.moveTo(x + 36, 0);
-        ctx.lineTo(x, ARENA_MARGIN_Y + 26);
+        ctx.lineTo(x, ARENA_MARGIN_Y + 12);
         ctx.stroke();
       }
     } else if (theme === 'neon_rooftop') {
-      ctx.fillStyle = '#130b2e';
-      ctx.fillRect(0, 0, totalW, ARENA_MARGIN_Y + 28);
-      // Neon city skyline blocks & glowing signs
-      const bldColors = ['#312e81', '#1e1b4b', '#3b0764'];
-      for (let i = 0; i < 14; i++) {
-        const bx = i * 52;
-        const bh = 30 + ((i * 23) % 44);
-        ctx.fillStyle = bldColors[i % bldColors.length];
-        ctx.fillRect(bx, ARENA_MARGIN_Y + 28 - bh, 46, bh);
+      ctx.fillStyle = '#120a2c';
+      ctx.fillRect(0, 0, totalW, ARENA_MARGIN_Y + 14);
+      for (let i = 0; i < 24; i++) {
+        const bx = i * 56;
+        const bh = 32 + ((i * 23) % 52);
+        ctx.fillStyle = i % 2 === 0 ? '#1e1b4b' : '#311054';
+        ctx.fillRect(bx, ARENA_MARGIN_Y + 14 - bh, 50, bh);
         ctx.fillStyle = i % 2 === 0 ? '#22d3ee' : '#ec4899';
-        ctx.fillRect(bx + 8, ARENA_MARGIN_Y + 28 - bh + 8, 22, 4);
+        ctx.fillRect(bx + 8, ARENA_MARGIN_Y + 14 - bh + 8, 26, 4);
       }
     } else if (theme === 'harbor_storm') {
       ctx.fillStyle = '#0a1428';
-      ctx.fillRect(0, 0, totalW, ARENA_MARGIN_Y + 28);
-      // Shipping containers
+      ctx.fillRect(0, 0, totalW, ARENA_MARGIN_Y + 14);
       const cont = ['#0f766e', '#9a3412', '#1d4ed8'];
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 11; i++) {
         ctx.fillStyle = cont[i % cont.length];
-        ctx.fillRect(14 + i * 110, 26, 98, 56);
+        ctx.fillRect(10 + i * 118, 22, 108, 66);
         ctx.fillStyle = 'rgba(0,0,0,0.28)';
-        for (let r = 0; r < 6; r++) ctx.fillRect(20 + i * 110 + r * 14, 30, 5, 48);
+        for (let r = 0; r < 6; r++) ctx.fillRect(16 + i * 118 + r * 16, 26, 5, 58);
       }
     } else {
-      // Starlight Dome arena seating tiers
       ctx.fillStyle = '#0d152a';
-      ctx.fillRect(0, 0, totalW, ARENA_MARGIN_Y + 30);
-      ctx.fillStyle = 'rgba(250,204,21,0.25)';
-      ctx.fillRect(0, ARENA_MARGIN_Y + 18, totalW, 4);
+      ctx.fillRect(0, 0, totalW, ARENA_MARGIN_Y + 16);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+      ctx.fillRect(0, ARENA_MARGIN_Y + 4, totalW, 4);
     }
 
     const ox = ARENA_MARGIN_X;
     const oy = ARENA_MARGIN_Y;
 
-    // Apron around court
+    // Apron border
     ctx.fillStyle = theme === 'starlight_dome' ? '#1e1b4b' : '#111827';
-    ctx.fillRect(ox - 16, oy + 20, COURT_W + 32, COURT_H - 4);
+    ctx.fillRect(ox - 24, oy - 8, COURT_W + 48, COURT_H + 20);
 
-    // Court floor stripes / hardwood planks!
-    const strips = theme === 'starlight_dome' ? 18 : 10;
-    const stripW = COURT_W / strips;
-    for (let i = 0; i < strips; i++) {
+    // Horizontal Hardwood Planks / Asphalt Strips!
+    const rows = theme === 'starlight_dome' ? 14 : 8;
+    const rowH = COURT_H / rows;
+    for (let i = 0; i < rows; i++) {
       ctx.fillStyle = i % 2 === 0 ? pal.floorA : pal.floorB;
-      ctx.fillRect(ox + i * stripW, oy + 36, stripW + 1, COURT_H - 36);
+      ctx.fillRect(ox + 20, oy + i * rowH, COURT_W - 40, rowH + 1);
     }
 
-    // Subtle pixel floor grain / asphalt speckles / rain sheen
-    for (let i = 0; i < 950; i++) {
-      const gx = ox + Math.floor(Math.random() * (COURT_W / 2)) * 2;
-      const gy = oy + 36 + Math.floor(Math.random() * ((COURT_H - 36) / 2)) * 2;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+    // Subtle floor texture grain
+    for (let i = 0; i < 1400; i++) {
+      const gx = ox + 22 + Math.floor(Math.random() * ((COURT_W - 44) / 2)) * 2;
+      const gy = oy + Math.floor(Math.random() * (COURT_H / 2)) * 2;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.055)';
       ctx.fillRect(gx, gy, 2, 2);
     }
 
-    // Painted Key / Lane
+    // LEFT & RIGHT PAINTED KEYS!
     ctx.fillStyle = pal.paintFill;
-    ctx.globalAlpha = theme === 'starlight_dome' ? 0.92 : 0.78;
-    ctx.fillRect(ox + PAINT_LEFT, oy + PAINT_TOP, PAINT_RIGHT - PAINT_LEFT, PAINT_BOTTOM - PAINT_TOP);
+    ctx.globalAlpha = theme === 'starlight_dome' ? 0.92 : 0.8;
+    ctx.fillRect(ox + 20, oy + PAINT_TOP, PAINT_DEPTH, PAINT_BOTTOM - PAINT_TOP);
+    ctx.fillRect(ox + COURT_W - 20 - PAINT_DEPTH, oy + PAINT_TOP, PAINT_DEPTH, PAINT_BOTTOM - PAINT_TOP);
     ctx.globalAlpha = 1;
 
-    // Center logo circle in paint / half-court
+    // Court Boundary & Half-Court Center Circle
     ctx.strokeStyle = pal.lineColor;
     ctx.lineWidth = 3;
-    ctx.strokeRect(ox + 10, oy + 36, COURT_W - 20, COURT_H - 46);
+    ctx.strokeRect(ox + 20, oy + 6, COURT_W - 40, COURT_H - 12);
 
-    // Key outline & free-throw circle
-    ctx.strokeRect(ox + PAINT_LEFT, oy + PAINT_TOP, PAINT_RIGHT - PAINT_LEFT, PAINT_BOTTOM - PAINT_TOP);
     ctx.beginPath();
-    ctx.arc(ox + HOOP_X, oy + PAINT_BOTTOM, 54, 0, Math.PI * 2);
+    ctx.moveTo(ox + COURT_W / 2, oy + 6);
+    ctx.lineTo(ox + COURT_W / 2, oy + COURT_H - 6);
     ctx.stroke();
 
-    // Restricted area semi-circle under basket
+    // Center court emblem circle
+    ctx.fillStyle = pal.paintFill;
+    ctx.globalAlpha = 0.65;
     ctx.beginPath();
-    ctx.arc(ox + HOOP_X, oy + HOOP_Y, 44, 0, Math.PI);
+    ctx.arc(ox + COURT_W / 2, oy + HOOP_Y, 52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
     ctx.stroke();
 
-    // Glowing 3-Point Arc!
+    // Paint Outlines + Free-Throw Circles
+    ctx.strokeRect(ox + 20, oy + PAINT_TOP, PAINT_DEPTH, PAINT_BOTTOM - PAINT_TOP);
+    ctx.strokeRect(ox + COURT_W - 20 - PAINT_DEPTH, oy + PAINT_TOP, PAINT_DEPTH, PAINT_BOTTOM - PAINT_TOP);
+
+    ctx.beginPath();
+    ctx.arc(ox + 20 + PAINT_DEPTH, oy + HOOP_Y, 48, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(ox + COURT_W - 20 - PAINT_DEPTH, oy + HOOP_Y, 48, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // LEFT & RIGHT GLOWING 3-POINT ARCS WITH AUTHENTIC STRAIGHT CORNER-3 LINES!
     ctx.save();
     if (theme === 'neon_rooftop' || theme === 'starlight_dome') {
       ctx.shadowColor = pal.arcGlow;
@@ -216,20 +228,28 @@ export class MatchRenderer {
     }
     ctx.strokeStyle = theme === 'neon_rooftop' ? '#22d3ee' : pal.lineColor;
     ctx.lineWidth = 3.5;
+
+    const cornerInset = 34;
+    const dyCorner = HOOP_Y - cornerInset;
+    const arcTheta = Math.asin(dyCorner / ARC_RADIUS);
+    const dxCorner = Math.sqrt(ARC_RADIUS * ARC_RADIUS - dyCorner * dyCorner);
+
+    // Left 3pt line (top corner -> arc -> bottom corner)
     ctx.beginPath();
-    ctx.moveTo(ox + 74, oy + 36);
-    ctx.lineTo(ox + 74, oy + 115);
-    const startAng = Math.acos((74 - HOOP_X) / ARC_RADIUS);
-    const endAng = Math.acos((COURT_W - 74 - HOOP_X) / ARC_RADIUS);
-    ctx.arc(ox + HOOP_X, oy + HOOP_Y, ARC_RADIUS, endAng, startAng);
-    ctx.lineTo(ox + COURT_W - 74, oy + 36);
+    ctx.moveTo(ox + 20, oy + cornerInset);
+    ctx.lineTo(ox + LEFT_HOOP_X + dxCorner, oy + cornerInset);
+    ctx.arc(ox + LEFT_HOOP_X, oy + HOOP_Y, ARC_RADIUS, -arcTheta, arcTheta);
+    ctx.lineTo(ox + 20, oy + COURT_H - cornerInset);
+    ctx.stroke();
+
+    // Right 3pt line (top corner -> arc -> bottom corner)
+    ctx.beginPath();
+    ctx.moveTo(ox + COURT_W - 20, oy + cornerInset);
+    ctx.lineTo(ox + RIGHT_HOOP_X - dxCorner, oy + cornerInset);
+    ctx.arc(ox + RIGHT_HOOP_X, oy + HOOP_Y, ARC_RADIUS, Math.PI + arcTheta, Math.PI - arcTheta, true);
+    ctx.lineTo(ox + COURT_W - 20, oy + COURT_H - cornerInset);
     ctx.stroke();
     ctx.restore();
-
-    // Top-of-key Check Ball circle
-    ctx.beginPath();
-    ctx.arc(ox + HOOP_X, oy + COURT_H - 10, 48, Math.PI, Math.PI * 2);
-    ctx.stroke();
 
     return c;
   }
@@ -238,27 +258,23 @@ export class MatchRenderer {
     const skins = ['#ffdbac', '#f1c27d', '#c68642', '#8d5524'];
     const neutral = ['#334155', '#e2e8f0', '#facc15', '#475569'];
 
-    const addFan = (x: number, y: number) => {
-      const r = Math.random();
-      this.crowd.push({
-        x,
-        y,
-        shirt: r < 0.4 ? homeKit.primary : r < 0.65 ? awayKit.primary : neutral[Math.floor(Math.random() * neutral.length)],
-        skin: skins[Math.floor(Math.random() * skins.length)],
-        phase: Math.random() * Math.PI * 2,
-      });
-    };
-
-    // Baseline cheering streetball spectators (left & right of hoop stanchion!)
-    for (let x = -36; x <= COURT_W + 36; x += 18) {
-      if (Math.abs(x - HOOP_X) < 58) continue;
-      addFan(x, 12);
-      addFan(x + 7, -8);
-    }
-    // Sideline spectators
-    for (let y = 70; y <= COURT_H - 30; y += 26) {
-      addFan(-26, y);
-      addFan(COURT_W + 26, y);
+    for (let row = 0; row < 3; row++) {
+      const y = -22 - row * 20;
+      for (let x = -40; x <= COURT_W + 40; x += 20) {
+        const r = Math.random();
+        this.crowd.push({
+          x: x + (row % 2) * 8,
+          y,
+          shirt:
+            r < 0.38
+              ? homeKit.primary
+              : r < 0.66
+                ? awayKit.primary
+                : neutral[Math.floor(Math.random() * neutral.length)],
+          skin: skins[Math.floor(Math.random() * skins.length)],
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
     }
   }
 
@@ -267,6 +283,7 @@ export class MatchRenderer {
       switch (ev.type) {
         case 'dunk_slam':
           this.vfx.spawnDunkExplosion(
+            ev.hoopSide,
             ev.impact,
             ev.dunkCode,
             ev.dunkName,
@@ -276,11 +293,11 @@ export class MatchRenderer {
           this.hypeFlashTimer = 1.5;
           break;
         case 'swish':
-          this.vfx.spawnSwishSparkles(ev.points, ev.isOnFire);
+          this.vfx.spawnSwishSparkles(ev.hoopSide, ev.points, ev.isOnFire);
           this.hypeFlashTimer = ev.points === 3 || ev.isOnFire ? 1.1 : 0.5;
           break;
         case 'rim_clang':
-          this.vfx.spawnRimClang();
+          this.vfx.spawnRimClang(ev.hoopSide);
           break;
         case 'block_swat':
           this.vfx.spawnBlockSwat(ev.x, ev.y, ev.isSkill);
@@ -299,7 +316,7 @@ export class MatchRenderer {
           this.vfx.spawnCallout(ev.x, ev.y - 34, '💨 STEAL!', '#22d3ee');
           break;
         case 'overdrive':
-          this.vfx.spawnOverdriveBurst();
+          this.vfx.spawnOverdriveBurst(engine.ball.x);
           this.hypeFlashTimer = 1.6;
           break;
         case 'clutch_resolve':
@@ -321,20 +338,26 @@ export class MatchRenderer {
 
     const W = ctx.canvas.width;
     const H = ctx.canvas.height;
-    const isPortraitCanvas = W < 620;
+    const isPortraitCanvas = W < 640;
 
-    const focusX = engine.ball.x;
-    const focusY = engine.ball.y;
+    // Dynamic NBA Jam Side-Scrolling Camera Zoom!
+    // Tuned so upper crowd + scrolling LED board + full court + bottom sideline stay cleanly framed!
+    const baseZoom = isPortraitCanvas ? 0.88 : 1.14;
+    let zoomMult = 1;
+    if (engine.phase === 'score_celebration') zoomMult = 1.12;
+    else if (engine.cutIn?.active) zoomMult = 1.15;
+    else if (engine.ball.isBuzzerShot && engine.ball.flightMode === 'shot') zoomMult = 1.13;
+    else if (engine.players.some((p) => p.action === 'dunk_flight')) zoomMult = 1.11;
 
-    // Fit entire gorgeous half-court crisply, zooming in on dunks & buzzer-beaters!
-    const baseFit = Math.min(W / (COURT_W + 30), H / (COURT_H + 40));
-    let zoomMult = isPortraitCanvas ? 1.04 : 1.06;
-    if (engine.phase === 'score_celebration') zoomMult = 1.22;
-    else if (engine.cutIn?.active) zoomMult = 1.24;
-    else if (engine.ball.isBuzzerShot && engine.ball.flightMode === 'shot') zoomMult = 1.22;
-    else if (engine.players.some((p) => p.action === 'dunk_flight')) zoomMult = 1.22;
-
-    this.camera.update(focusX, focusY, baseFit * zoomMult, dt, W, H);
+    this.camera.update(
+      engine.ball.x,
+      engine.ball.y,
+      engine.ball.vx,
+      baseZoom * zoomMult,
+      dt,
+      W,
+      H,
+    );
 
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -345,36 +368,29 @@ export class MatchRenderer {
     ctx.scale(this.camera.zoom, this.camera.zoom);
     ctx.translate(-this.camera.x, -this.camera.y);
 
-    // 1. Static Court & Scenery
+    // 1. Static Full Court & Upper Arena
     ctx.drawImage(this.courtCache, -ARENA_MARGIN_X, -ARENA_MARGIN_Y);
 
-    // 2. Animated Streetball Crowd
+    // 2. Cheering Pixel Crowd & Scrolling LED Boards
     const crowdExcite = this.hypeFlashTimer > 0 ? 2.2 : engine.overdriveTimer > 0 ? 1.35 : 0.55;
     this.drawCrowd(ctx, crowdExcite);
+    this.drawLedBoards(ctx, engine.overdriveTimer > 0);
 
-    // 3. Tactical Floor Overlays (Crater, Clear-the-Arc Glow, Pass Beams, Clutch Vectors)
+    // 3. Floor Craters, Pass Beams & Clutch Vectors
     this.drawFloorOverlays(ctx, engine);
 
-    // 4. Hoop Stanchion & Glass Backboard (behind players in paint)
-    const rimFlex = engine.hoop.rimFlex;
-    const netSwing = engine.hoop.netSwing;
-    const boardShake = engine.hoop.boardShake;
-    const redBuzzerLight =
-      engine.shotClock <= 2.5 || engine.clockSec <= 3 || engine.ball.isBuzzerShot;
-    this.drawBackboard(ctx, Math.ceil(engine.shotClock), redBuzzerLight, boardShake);
+    // 4. Depth-Sorted Entities + Side-View Left & Right Hoops!
+    this.drawEntitiesAndDualHoops(ctx, engine);
 
-    // 5. Entities sorted by Y + Rim/Net layered cleanly with elevated ball/dunkers
-    this.drawLiveEntities(ctx, engine, rimFlex, netSwing);
-
-    // 6. World VFX Particles, Shockwaves & Arcade Callouts
+    // 5. World VFX (Zeus Bolts, Fire Pillars, Blackholes, Particles, Callouts)
     this.drawVfxWorld(ctx);
 
-    // 7. Spotlights, Rain & Lightning
+    // 6. Lighting, Rain & Lightning
     this.drawLightingAndWeather(ctx, engine.overdriveTimer > 0);
 
     ctx.restore();
 
-    // 8. Screen-Space Anime Cut-In, Score Splash & Replay Overlay
+    // 7. Screen-Space Anime Cut-In & Score Splash!
     this.drawScreenOverlays(ctx, engine, W, H);
   }
 
@@ -391,57 +407,84 @@ export class MatchRenderer {
     }
     if (this.theme === 'starlight_dome' || this.hypeFlashTimer > 0) {
       ctx.fillStyle = '#ffffff';
-      const n = this.hypeFlashTimer > 0 ? 14 : 5;
+      const n = this.hypeFlashTimer > 0 ? 22 : 8;
       for (let i = 0; i < n; i++) {
         const seed = Math.floor(this.time * 15 + i * 97);
-        const fx = ((seed * 173) % (COURT_W + 90)) - 45;
-        const fy = -22 + ((seed * 29) % 45);
+        const fx = ((seed * 173) % (COURT_W + 80)) - 40;
+        const fy = -20 - ((seed * 29) % 52);
         ctx.fillRect(fx, fy, 3, 3);
       }
     }
   }
 
+  private drawLedBoards(ctx: CanvasRenderingContext2D, isOverdrive: boolean): void {
+    const y = -11;
+    const bgCol =
+      this.hypeFlashTimer > 0
+        ? Math.floor(this.time * 14) % 2 === 0
+          ? '#7c2d12'
+          : '#1e1b4b'
+        : isOverdrive
+          ? '#7f1d1d'
+          : '#090d16';
+    const textCol =
+      this.hypeFlashTimer > 0
+        ? '#fef08a'
+        : isOverdrive
+          ? '#fde047'
+          : '#38bdf8';
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(20, y, COURT_W - 40, 13);
+    ctx.clip();
+
+    ctx.fillStyle = bgCol;
+    ctx.fillRect(20, y, COURT_W - 40, 13);
+    ctx.fillStyle = isOverdrive ? '#ff4d2e' : '#1e3a8a';
+    ctx.fillRect(20, y, COURT_W - 40, 1);
+    ctx.fillRect(20, y + 12, COURT_W - 40, 1);
+
+    const tickerText = isOverdrive
+      ? '  🔥 ZONE OVERDRIVE ACTIVE!!  ★  HE IS ON FIRE!!  ★  BOOMSHAKALAKA!!  '
+      : '  ★ STREET HOOPS 3v3 ★  BOOMSHAKALAKA!!  ★  100 EXTREME DUNKS  ★  NBA JAM OVERDRIVE  ';
+    ctx.font = 'bold 8px monospace';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = textCol;
+
+    const segW = 420;
+    const scroll = (this.time * 48) % segW;
+    for (let x = 20 - scroll; x < COURT_W - 20; x += segW) {
+      ctx.fillText(tickerText, Math.round(x), y + 7);
+    }
+    ctx.restore();
+  }
+
   private drawFloorOverlays(ctx: CanvasRenderingContext2D, engine: MatchEngine): void {
-    // 0. Dragon-Ball style Court Impact Crater under the basket!
-    if (this.vfx.craterTimer > 0) {
-      const a = Math.min(1, this.vfx.craterTimer / 1.2);
+    // Impact craters under Left / Right hoops!
+    for (const side of ['left', 'right'] as const) {
+      const dest = this.vfx.getDestruct(side);
+      if (dest.craterTimer <= 0) continue;
+      const hx = side === 'left' ? LEFT_HOOP_X : RIGHT_HOOP_X;
       ctx.save();
-      ctx.globalAlpha = a * 0.85;
+      ctx.globalAlpha = Math.min(1, dest.craterTimer / 1.2) * 0.85;
       ctx.fillStyle = '#090d16';
       ctx.beginPath();
-      ctx.ellipse(HOOP_X, HOOP_Y + 14, 42, 18, 0, 0, Math.PI * 2);
+      ctx.ellipse(hx, HOOP_Y + 8, 44, 18, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#fb923c';
       ctx.lineWidth = 2.5;
       for (let i = 0; i < 8; i++) {
         const ang = (i * Math.PI) / 4;
         ctx.beginPath();
-        ctx.moveTo(HOOP_X + Math.cos(ang) * 16, HOOP_Y + 14 + Math.sin(ang) * 8);
-        ctx.lineTo(HOOP_X + Math.cos(ang) * 58, HOOP_Y + 14 + Math.sin(ang) * 26);
+        ctx.moveTo(hx + Math.cos(ang) * 16, HOOP_Y + 8 + Math.sin(ang) * 7);
+        ctx.lineTo(hx + Math.cos(ang) * 58, HOOP_Y + 8 + Math.sin(ang) * 26);
         ctx.stroke();
       }
       ctx.restore();
     }
 
-    // 1. CLEAR-THE-ARC glowing reminder ring!
-    if (engine.needsClearArc && engine.phase === 'playing') {
-      ctx.save();
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 4;
-      ctx.globalAlpha = 0.45 + Math.sin(this.time * 14) * 0.25;
-      ctx.setLineDash([10, 8]);
-      ctx.beginPath();
-      ctx.arc(HOOP_X, HOOP_Y, ARC_RADIUS, 0.2, Math.PI - 0.2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.font = '900 12px "Noto Sans TC", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#fde047';
-      ctx.fillText('▲ 退至三分線外啟動進攻 CLEAR ARC ▲', HOOP_X, HOOP_Y + ARC_RADIUS + 20);
-      ctx.restore();
-    }
-
-    // 2. Active Pass & Alley-Oop Beams
     for (const b of this.vfx.beams) {
       const a = Math.max(0, b.life / b.maxLife);
       ctx.save();
@@ -460,7 +503,6 @@ export class MatchRenderer {
       ctx.restore();
     }
 
-    // 3. Clutch Time holographic floor vectors
     if (engine.clutchPrompt) {
       for (const opt of engine.clutchPrompt.options) {
         if (!opt.hintVector) continue;
@@ -492,142 +534,161 @@ export class MatchRenderer {
     }
   }
 
-  private drawBackboard(
+  private drawSideHoop(
     ctx: CanvasRenderingContext2D,
+    side: 'left' | 'right',
+    hoop: HoopSpringState,
     shotClockInt: number,
     redLight: boolean,
-    shake: number,
+    shattered: boolean,
+    burningNet: boolean,
   ): void {
-    const sx = (Math.random() - 0.5) * shake * 6;
-    const sy = (Math.random() - 0.5) * shake * 4;
-    const rimScreenY = HOOP_Y - RIM_Z * 0.72;
-    const boardW = 74;
-    const boardH = 44;
-    const bx = HOOP_X - boardW / 2 + sx;
-    const by = rimScreenY - boardH + 8 + sy;
+    const isLeft = side === 'left';
+    const hx = isLeft ? LEFT_HOOP_X : RIGHT_HOOP_X;
+    const outDir = isLeft ? -1 : 1; // direction toward baseline stanchion
+    const sx = (Math.random() - 0.5) * hoop.boardShake * 6;
+    const sy = (Math.random() - 0.5) * hoop.boardShake * 4;
+
+    const rimScreenY = HOOP_Y - RIM_Z * 0.72 + hoop.rimFlex * 0.55;
+    const baseScreenX = hx + outDir * 52;
+    const boardX = hx + outDir * 15 + sx;
+    const boardTopY = rimScreenY - 38 + sy;
 
     ctx.save();
-    // Stanchion support pole
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(HOOP_X - 7, 16, 14, 38);
+    // Stanchion ground base pad & vertical heavy post
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(baseScreenX - 10, HOOP_Y - 10, 20, 22);
     ctx.fillStyle = '#334155';
-    ctx.fillRect(HOOP_X - 4, rimScreenY - 18, 8, HOOP_Y - (rimScreenY - 18) - 24);
+    ctx.fillRect(baseScreenX - 5, boardTopY + 12, 10, HOOP_Y - (boardTopY + 12) + 4);
+    // Angled neck boom connecting stanchion to backboard
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(baseScreenX, boardTopY + 18);
+    ctx.lineTo(boardX, boardTopY + 26);
+    ctx.stroke();
 
-    // Shot Clock Box above backboard!
+    // Shot Clock Box perched right above backboard!
     ctx.fillStyle = '#090d16';
-    ctx.fillRect(HOOP_X - 18 + sx, by - 20, 36, 18);
+    ctx.fillRect(boardX - 14, boardTopY - 20, 28, 16);
     ctx.strokeStyle = redLight ? '#ef4444' : '#475569';
     ctx.lineWidth = 2;
-    ctx.strokeRect(HOOP_X - 18 + sx, by - 20, 36, 18);
+    ctx.strokeRect(boardX - 14, boardTopY - 20, 28, 16);
     ctx.fillStyle = redLight ? '#ff4d2e' : '#facc15';
-    ctx.font = 'bold 11px "Press Start 2P", monospace';
+    ctx.font = 'bold 9px "Press Start 2P", monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(String(Math.max(0, shotClockInt)).padStart(2, '0'), HOOP_X + sx, by - 7);
+    ctx.fillText(String(Math.max(0, shotClockInt)).padStart(2, '0'), boardX, boardTopY - 9);
 
-    // Translucent Glass Backboard
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.24)';
-    ctx.fillRect(bx, by, boardW, boardH);
+    // Side-Perspective Angled Glass Backboard (parallelogram for authentic 2.5D NBA Jam depth!)
+    ctx.beginPath();
+    ctx.moveTo(boardX - outDir * 5, boardTopY - 8);
+    ctx.lineTo(boardX + outDir * 7, boardTopY + 4);
+    ctx.lineTo(boardX + outDir * 7, boardTopY + 50);
+    ctx.lineTo(boardX - outDir * 5, boardTopY + 38);
+    ctx.closePath();
+    ctx.fillStyle = shattered ? 'rgba(186, 230, 253, 0.14)' : 'rgba(226, 232, 240, 0.34)';
+    ctx.fill();
     ctx.strokeStyle = redLight ? '#ef4444' : '#f8fafc';
-    ctx.lineWidth = redLight ? 4 : 3;
+    ctx.lineWidth = redLight ? 3.5 : 2.5;
     if (redLight) {
       ctx.shadowColor = '#ef4444';
       ctx.shadowBlur = 14;
     }
-    ctx.strokeRect(bx, by, boardW, boardH);
+    ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // Inner shooter's square (or SHATTERED SPIDERWEB GLASS CRACKS!)
-    if (this.vfx.shatteredGlassTimer > 0) {
-      ctx.strokeStyle = '#e0f2fe';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 9; i++) {
-        const ang = (i * Math.PI * 2) / 9;
+    // Shattered spiderweb cracks on side backboard!
+    if (shattered) {
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 6; i++) {
         ctx.beginPath();
-        ctx.moveTo(HOOP_X + sx, by + boardH * 0.6);
-        ctx.lineTo(
-          HOOP_X + sx + Math.cos(ang) * 35,
-          by + boardH * 0.6 + Math.sin(ang) * 20,
-        );
+        ctx.moveTo(boardX, boardTopY + 24);
+        ctx.lineTo(boardX + (Math.random() - 0.5) * 14, boardTopY + 4 + i * 7);
         ctx.stroke();
       }
-    } else {
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(HOOP_X - 15 + sx, by + boardH - 22, 30, 18);
     }
-    ctx.restore();
-  }
 
-  private drawRimAndNet(
-    ctx: CanvasRenderingContext2D,
-    rimFlex: number,
-    netSwing: number,
-    burningNet: boolean,
-  ): void {
-    const rimY = HOOP_Y - RIM_Z * 0.72 + rimFlex * 0.55;
-    const netH = 22;
-
-    ctx.save();
     // Swishing pixel net mesh
-    ctx.strokeStyle = burningNet ? '#fb923c' : 'rgba(248, 250, 252, 0.85)';
+    ctx.strokeStyle = burningNet ? '#fb923c' : 'rgba(248, 250, 252, 0.88)';
     ctx.lineWidth = 1.6;
     if (burningNet) {
       ctx.shadowColor = '#ff4d2e';
       ctx.shadowBlur = 10;
     }
+    const netH = 22;
     for (let i = -3; i <= 3; i++) {
-      const topX = HOOP_X + (i / 3) * (RIM_RADIUS - 1);
-      const botX = HOOP_X + (i / 3) * (RIM_RADIUS * 0.58) + netSwing * 0.65;
+      const topX = hx + (i / 3) * (RIM_RADIUS - 1);
+      const botX = hx + (i / 3) * (RIM_RADIUS * 0.58) + hoop.netSwing * 0.65;
       ctx.beginPath();
-      ctx.moveTo(topX, rimY + 2);
-      ctx.lineTo(botX, rimY + netH);
+      ctx.moveTo(topX, rimScreenY + 2);
+      ctx.lineTo(botX, rimScreenY + netH);
       ctx.stroke();
     }
-    // Cross net rings
     ctx.beginPath();
-    ctx.moveTo(HOOP_X - RIM_RADIUS + 2 + netSwing * 0.25, rimY + 9);
-    ctx.lineTo(HOOP_X + RIM_RADIUS - 2 + netSwing * 0.25, rimY + 9);
-    ctx.moveTo(HOOP_X - RIM_RADIUS * 0.75 + netSwing * 0.5, rimY + 16);
-    ctx.lineTo(HOOP_X + RIM_RADIUS * 0.75 + netSwing * 0.5, rimY + 16);
+    ctx.moveTo(hx - RIM_RADIUS + 2 + hoop.netSwing * 0.25, rimScreenY + 9);
+    ctx.lineTo(hx + RIM_RADIUS - 2 + hoop.netSwing * 0.25, rimScreenY + 9);
+    ctx.moveTo(hx - RIM_RADIUS * 0.75 + hoop.netSwing * 0.5, rimScreenY + 16);
+    ctx.lineTo(hx + RIM_RADIUS * 0.75 + hoop.netSwing * 0.5, rimScreenY + 16);
     ctx.stroke();
 
-    // Orange iron rim ellipse
+    // Orange iron rim bracket + ellipse
     ctx.shadowBlur = 0;
     ctx.strokeStyle = '#ea580c';
     ctx.lineWidth = 3.5;
     ctx.beginPath();
-    ctx.ellipse(HOOP_X, rimY, RIM_RADIUS, 4.5, 0, 0, Math.PI * 2);
+    ctx.moveTo(hx + outDir * RIM_RADIUS, rimScreenY);
+    ctx.lineTo(boardX, rimScreenY);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(hx, rimScreenY, RIM_RADIUS, 4.5, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
-  private drawLiveEntities(
-    ctx: CanvasRenderingContext2D,
-    engine: MatchEngine,
-    rimFlex: number,
-    netSwing: number,
-  ): void {
+  private drawEntitiesAndDualHoops(ctx: CanvasRenderingContext2D, engine: MatchEngine): void {
     const burningNet = engine.ball.isOnFireBall || engine.overdriveTimer > 0;
-    type DrawItem = { y: number; draw: () => void };
-    const items: DrawItem[] = [];
+    const redBuzzer = engine.shotClock <= 2.5 || engine.clockSec <= 3 || engine.ball.isBuzzerShot;
 
-    items.push({
-      y: HOOP_Y - 2,
-      draw: () => this.drawRimAndNet(ctx, rimFlex, netSwing, burningNet),
-    });
+    type DrawItem = { y: number; draw: () => void };
+    const items: DrawItem[] = [
+      {
+        y: HOOP_Y - 1,
+        draw: () =>
+          this.drawSideHoop(
+            ctx,
+            'left',
+            engine.leftHoop,
+            Math.ceil(engine.shotClock),
+            redBuzzer,
+            this.vfx.leftDestruct.shatteredGlassTimer > 0,
+            burningNet && engine.offenseTeam === 'away',
+          ),
+      },
+      {
+        y: HOOP_Y - 1,
+        draw: () =>
+          this.drawSideHoop(
+            ctx,
+            'right',
+            engine.rightHoop,
+            Math.ceil(engine.shotClock),
+            redBuzzer,
+            this.vfx.rightDestruct.shatteredGlassTimer > 0,
+            burningNet && engine.offenseTeam === 'home',
+          ),
+      },
+    ];
 
     for (const p of engine.players) {
-      items.push({
-        y: p.y,
-        draw: () => this.drawPlayer(ctx, p, engine),
-      });
+      items.push({ y: p.y, draw: () => this.drawPlayer(ctx, p, engine) });
     }
 
     const dunker = engine.players.find((p) => p.action === 'dunk_flight');
     const activeBallScale = dunker ? dunker.dunkBallScale : 1;
 
     items.push({
-      y: engine.ball.y + (engine.ball.flightMode === 'shot' ? 6 : 2),
+      y: engine.ball.y + (engine.ball.flightMode === 'shot' ? 8 : 2),
       draw: () =>
         this.drawBall(
           ctx,
@@ -646,11 +707,7 @@ export class MatchRenderer {
     for (const item of items) item.draw();
   }
 
-  private drawPlayer(
-    ctx: CanvasRenderingContext2D,
-    p: CourtPlayerState,
-    engine: MatchEngine,
-  ): void {
+  private drawPlayer(ctx: CanvasRenderingContext2D, p: CourtPlayerState, engine: MatchEngine): void {
     const kit = p.team === 'home' ? this.homeKit : this.awayKit;
     const sprites = sharedSpriteBank.getPlayerSprites(p.data, kit);
     const pose = sharedSpriteBank.resolvePose(p.action, p.animTime);
@@ -660,10 +717,9 @@ export class MatchRenderer {
     const blueHeat = !onFire && p.streak >= 2;
     const isOverdrive = p.team === 'home' && engine.overdriveTimer > 0;
 
-    // 1. Afterimage ghosts (dunks / fire / zone!)
     for (const ghost of p.afterimages) {
       ctx.save();
-      ctx.globalAlpha = ghost.alpha * 0.48;
+      ctx.globalAlpha = ghost.alpha * 0.45;
       const gPose = sharedSpriteBank.resolvePose(ghost.action, p.animTime);
       this.drawCharacterAt(
         ctx,
@@ -677,12 +733,11 @@ export class MatchRenderer {
         p.data.appearance.heightScale,
         p.animTime,
         ghost.color,
-        p.team,
       );
       ctx.restore();
     }
 
-    // 2. Always-readable Team Foot Ring + Special Status Halo!
+    // Team ground ring & ball-carrier pointer
     ctx.save();
     const baseRing = p.team === 'home' ? 'rgba(56, 189, 248, 0.55)' : 'rgba(251, 113, 133, 0.48)';
     const ringColor = onFire
@@ -713,7 +768,6 @@ export class MatchRenderer {
     );
     ctx.stroke();
 
-    // Active ball-handler directional pointer triangle
     if (isCarrier) {
       ctx.fillStyle = p.team === 'home' ? '#facc15' : '#fb7185';
       ctx.beginPath();
@@ -724,7 +778,6 @@ export class MatchRenderer {
       ctx.fill();
     }
 
-    // Flickering ON FIRE pixel flames around feet!
     if (onFire) {
       for (let i = 0; i < 5; i++) {
         const fx = p.x + Math.cos(this.time * 10 + i * 1.3) * 14;
@@ -735,7 +788,7 @@ export class MatchRenderer {
     }
     ctx.restore();
 
-    // 1b. Extra outrageous dunk choreography props (teleport clones, double-jump rings, wind vortex, cape!)
+    // Side-profile 100-dunk props (teleport clones, double-jump ring, cape, wind vortex, zero-G charge)
     let showCape = false;
     let showWindVortex = false;
     let showHoverCharge = false;
@@ -748,14 +801,13 @@ export class MatchRenderer {
         p.dunkProgress,
         p.dunkStartX,
         p.dunkStartY,
-        HOOP_X,
+        getTargetHoopX(p.team),
         HOOP_Y,
       );
       showCape = ev.showCape;
       showWindVortex = ev.showWindVortex;
       showHoverCharge = ev.showHoverCharge;
 
-      // Teleport phantom clones!
       for (const cl of ev.clonePositions) {
         ctx.save();
         ctx.globalAlpha = cl.alpha;
@@ -771,13 +823,9 @@ export class MatchRenderer {
           p.data.appearance.heightScale,
           p.animTime,
           dDef.accentColor,
-          p.team,
-          0,
-          1,
         );
         ctx.restore();
       }
-      // Mid-air Mario Double-Hop / Wall-Kick shock ring!
       if (ev.showDoubleJumpRing) {
         ctx.save();
         ctx.strokeStyle = dDef.accentColor;
@@ -789,7 +837,6 @@ export class MatchRenderer {
       }
     }
 
-    // 3. Two-Layer Expressive NBA Jam Big-Head + Body Character (with full flip rotation & spin!)
     const auraColor = onFire
       ? '#ff4d2e'
       : p.action === 'dunk_flight'
@@ -801,12 +848,12 @@ export class MatchRenderer {
     if (showCape) {
       ctx.save();
       ctx.fillStyle = dunkTrailColor;
-      ctx.globalAlpha = 0.82;
+      ctx.globalAlpha = 0.85;
       const py = p.y - p.z * 0.72 - 18;
       ctx.beginPath();
       ctx.moveTo(p.x, py);
-      ctx.lineTo(p.x - p.facingX * 42, py + 10 + Math.sin(this.time * 24) * 5);
-      ctx.lineTo(p.x - p.facingX * 36, py + 24);
+      ctx.lineTo(p.x - p.facingX * 48, py + 8 + Math.sin(this.time * 24) * 5);
+      ctx.lineTo(p.x - p.facingX * 40, py + 24);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -824,7 +871,6 @@ export class MatchRenderer {
       p.data.appearance.heightScale,
       p.animTime,
       auraColor,
-      p.team,
       p.dunkBodyRotation,
       p.dunkSpinScaleX,
     );
@@ -832,7 +878,7 @@ export class MatchRenderer {
     if (showWindVortex) {
       ctx.save();
       ctx.strokeStyle = '#ffffff';
-      ctx.globalAlpha = 0.75;
+      ctx.globalAlpha = 0.78;
       ctx.lineWidth = 2.5;
       const cy = p.y - p.z * 0.72 - 18;
       for (let i = 0; i < 3; i++) {
@@ -847,14 +893,13 @@ export class MatchRenderer {
       ctx.save();
       ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 3;
-      const r = 28 + Math.sin(this.time * 32) * 8;
       ctx.beginPath();
-      ctx.arc(p.x, p.y - p.z * 0.72 - 18, r, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y - p.z * 0.72 - 18, 28 + Math.sin(this.time * 32) * 8, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // 4. Crisp Name + Jersey Number Tag perched cleanly above the giant head!
+    // Name + Jersey Number Tag
     const headBonus = this.megaHeadMode ? 12 : 4;
     ctx.save();
     const label = onFire
@@ -864,7 +909,7 @@ export class MatchRenderer {
         : `#${p.data.appearance.number} ${p.data.name}`;
     ctx.font = 'bold 9.5px "Noto Sans TC", sans-serif';
     ctx.textAlign = 'center';
-    const tw = Math.max(40, label.length * 7.8 + 10);
+    const tw = Math.max(40, label.length * 7.6 + 10);
     const ty = p.y - (64 + headBonus) * p.data.appearance.heightScale - p.z * 0.72;
     ctx.fillStyle = p.team === 'home' ? 'rgba(7, 17, 36, 0.85)' : 'rgba(36, 10, 20, 0.85)';
     ctx.fillRect(p.x - tw / 2, ty - 11, tw, 13);
@@ -877,9 +922,9 @@ export class MatchRenderer {
 
   private drawCharacterAt(
     ctx: CanvasRenderingContext2D,
-    sprites: import('./spriteBaker').PlayerSpriteSet,
-    pose: import('./spriteBaker').SpritePoseKey,
-    mood: import('./spriteBaker').FaceMood,
+    sprites: PlayerSpriteSet,
+    pose: SpritePoseKey,
+    mood: FaceMood,
     x: number,
     y: number,
     z: number,
@@ -887,28 +932,23 @@ export class MatchRenderer {
     heightScale: number,
     animTime: number,
     glowColor: string | null,
-    _team: 'home' | 'away',
     extraRotation = 0,
     extraSpinX = 1,
   ): void {
     const bodyFrame = sprites.bodies[pose];
     const headCanvas = sprites.heads[mood];
-
-    // Chunky arcade pixel scale: body ~1.32x, Big Head ~1.34x (or 1.72x in NBA Jam MAX!)
     const bodyScale = 1.32 * heightScale;
     const headScale = (this.megaHeadMode ? 1.72 : 1.34) * (0.94 + (heightScale - 1) * 0.4);
 
-    // Dynamic ground shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
     ctx.beginPath();
-    const sh = Math.max(0.3, 1 - z / 160);
+    const sh = Math.max(0.28, 1 - z / 170);
     ctx.ellipse(x, y + 4, 15 * sh, 6 * sh, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y - z * 0.72));
     if (extraRotation !== 0) {
-      // Pivot flips cleanly around torso mid-air!
       ctx.translate(0, -24);
       ctx.rotate(extraRotation);
       ctx.translate(0, 24);
@@ -921,14 +961,12 @@ export class MatchRenderer {
     }
     ctx.imageSmoothingEnabled = false;
 
-    // 1. Draw athletic 32x30 body anchored at feet!
     const bw = bodyFrame.canvas.width * bodyScale;
     const bh = bodyFrame.canvas.height * bodyScale;
     const bodyLeft = -bw / 2;
     const bodyTop = -bh + 5;
     ctx.drawImage(bodyFrame.canvas, bodyLeft, bodyTop, bw, bh);
 
-    // 2. Draw exaggerated expressive NBA Jam Big-Head perched on neck with lively bob!
     const neckWorldX = bodyLeft + bodyFrame.neckX * bodyScale;
     const strideBob = pose.startsWith('run') || pose === 'dribble' ? Math.sin(animTime * 16) * 1.6 : 0;
     const neckWorldY = bodyTop + bodyFrame.neckY * bodyScale + strideBob;
@@ -939,11 +977,9 @@ export class MatchRenderer {
     ctx.save();
     ctx.translate(neckWorldX, neckWorldY);
     if (bodyFrame.headTilt !== 0) ctx.rotate(bodyFrame.headTilt);
-    // Anchor chin cleanly right onto the collar/neck!
     ctx.drawImage(headCanvas, -hw * 0.5, -hh * 0.84, hw, hh);
     ctx.restore();
 
-    // Comic spinning stars over head when ankle-broken!
     if (pose === 'broken') {
       ctx.shadowBlur = 0;
       for (let i = 0; i < 3; i++) {
@@ -969,7 +1005,6 @@ export class MatchRenderer {
     trail: Array<{ x: number; y: number; z: number; color: string; size: number; alpha: number }>,
     ballScale = 1,
   ): void {
-    // 1. Comet / Flame Trail
     for (let i = 0; i < trail.length; i++) {
       const pt = trail[i];
       const py = pt.y - pt.z * 0.72;
@@ -985,14 +1020,12 @@ export class MatchRenderer {
       ctx.restore();
     }
 
-    // 2. Floor shadow
-    const sh = Math.max(0.32, 1 - z / 145);
+    const sh = Math.max(0.3, 1 - z / 150);
     ctx.fillStyle = `rgba(0, 0, 0, ${0.42 * sh})`;
     ctx.beginPath();
     ctx.ellipse(x, y + 3, BALL_RADIUS * 1.2 * sh, BALL_RADIUS * 0.55 * sh, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 3. Elevated Pixel Basketball (swells up to 2.2x during Giant Meteor Dunk!)
     const drawY = y - z * 0.72;
     const r = (BALL_RADIUS + Math.min(3, z * 0.025)) * ballScale;
 
@@ -1009,18 +1042,15 @@ export class MatchRenderer {
       ctx.globalAlpha = 1;
     }
 
-    // Crisp outline + orange leather sphere
     ctx.fillStyle = '#090d16';
     ctx.beginPath();
     ctx.arc(x, drawY, r + 1.3, 0, Math.PI * 2);
     ctx.fill();
-
     ctx.fillStyle = isOnFireBall ? '#fbbf24' : '#f97316';
     ctx.beginPath();
     ctx.arc(x, drawY, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // Rotating seam lines
     ctx.strokeStyle = isOnFireBall ? '#dc2626' : '#431407';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -1030,7 +1060,6 @@ export class MatchRenderer {
     ctx.lineTo(x + Math.sin(rotAngle) * r, drawY - Math.cos(rotAngle) * r);
     ctx.stroke();
 
-    // Gloss pixel
     ctx.fillStyle = '#ffedd5';
     ctx.fillRect(Math.round(x - r * 0.45), Math.round(drawY - r * 0.45), 2, 2);
     ctx.restore();
@@ -1039,51 +1068,53 @@ export class MatchRenderer {
   private drawVfxWorld(ctx: CanvasRenderingContext2D): void {
     const rimScreenY = HOOP_Y - RIM_Z * 0.72;
 
-    // 1. ZEUS VERTICAL LIGHTNING BOLT!
-    if (this.vfx.zeusBoltTimer > 0) {
-      ctx.save();
-      ctx.strokeStyle = '#fef08a';
-      ctx.shadowColor = '#38bdf8';
-      ctx.shadowBlur = 18;
-      ctx.lineWidth = 7 * (this.vfx.zeusBoltTimer / 0.65);
-      ctx.beginPath();
-      ctx.moveTo(HOOP_X + (Math.random() - 0.5) * 18, -90);
-      for (let sy = -50; sy <= rimScreenY + 35; sy += 28) {
-        ctx.lineTo(HOOP_X + (Math.random() - 0.5) * 26, sy);
+    for (const side of ['left', 'right'] as const) {
+      const hx = side === 'left' ? LEFT_HOOP_X : RIGHT_HOOP_X;
+      const dest = this.vfx.getDestruct(side);
+
+      if (dest.zeusBoltTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#fef08a';
+        ctx.shadowColor = '#38bdf8';
+        ctx.shadowBlur = 18;
+        ctx.lineWidth = 7 * (dest.zeusBoltTimer / 0.65);
+        ctx.beginPath();
+        ctx.moveTo(hx + (Math.random() - 0.5) * 18, -110);
+        for (let sy = -70; sy <= rimScreenY + 35; sy += 28) {
+          ctx.lineTo(hx + (Math.random() - 0.5) * 26, sy);
+        }
+        ctx.stroke();
+        ctx.restore();
       }
-      ctx.stroke();
-      ctx.restore();
-    }
 
-    // 2. VOLCANIC INFERNO FIRE PILLAR!
-    if (this.vfx.infernoPillarTimer > 0) {
-      const a = Math.min(1, this.vfx.infernoPillarTimer / 0.5);
-      ctx.save();
-      ctx.globalAlpha = a * 0.85;
-      const w = 34 + Math.sin(this.time * 30) * 6;
-      const grad = ctx.createLinearGradient(HOOP_X, HOOP_Y + 10, HOOP_X, rimScreenY - 110);
-      grad.addColorStop(0, '#ff4d2e');
-      grad.addColorStop(0.55, '#facc15');
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(HOOP_X - w / 2, rimScreenY - 110, w, 175);
-      ctx.restore();
-    }
+      if (dest.infernoPillarTimer > 0) {
+        const a = Math.min(1, dest.infernoPillarTimer / 0.5);
+        ctx.save();
+        ctx.globalAlpha = a * 0.85;
+        const w = 34 + Math.sin(this.time * 30) * 6;
+        const grad = ctx.createLinearGradient(hx, HOOP_Y + 10, hx, rimScreenY - 110);
+        grad.addColorStop(0, '#ff4d2e');
+        grad.addColorStop(0.55, '#facc15');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(hx - w / 2, rimScreenY - 110, w, 175);
+        ctx.restore();
+      }
 
-    // 3. COSMIC BLACKHOLE VORTEX!
-    if (this.vfx.blackholeTimer > 0) {
-      const p = this.vfx.blackholeTimer / 0.95;
-      ctx.save();
-      ctx.fillStyle = '#09051a';
-      ctx.strokeStyle = '#a855f7';
-      ctx.shadowColor = '#22d3ee';
-      ctx.shadowBlur = 18;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(HOOP_X, rimScreenY, 34 * p, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      if (dest.blackholeTimer > 0) {
+        const p = dest.blackholeTimer / 0.95;
+        ctx.save();
+        ctx.fillStyle = '#09051a';
+        ctx.strokeStyle = '#a855f7';
+        ctx.shadowColor = '#22d3ee';
+        ctx.shadowBlur = 18;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(hx, rimScreenY, 34 * p, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     for (const r of this.vfx.rings) {
@@ -1139,23 +1170,22 @@ export class MatchRenderer {
       ctx.restore();
     }
 
-    // Corner Volumetric Floodlights
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const lights = [
-      { tx: 130, ty: 120 },
-      { tx: COURT_W - 130, ty: 120 },
-      { tx: COURT_W / 2, ty: 270 },
+      { tx: 220, ty: 180 },
+      { tx: COURT_W / 2, ty: 180 },
+      { tx: COURT_W - 220, ty: 180 },
     ];
     const pulse = isOverdrive || this.hypeFlashTimer > 0 ? 1.45 + Math.sin(this.time * 16) * 0.2 : 1;
     for (const l of lights) {
-      const grad = ctx.createRadialGradient(l.tx, l.ty, 10, l.tx, l.ty, 220);
+      const grad = ctx.createRadialGradient(l.tx, l.ty, 10, l.tx, l.ty, 260);
       grad.addColorStop(0, pal.spotlightColor);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalAlpha = Math.min(0.6, pal.spotlightAlpha * pulse);
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(l.tx, l.ty, 220, 0, Math.PI * 2);
+      ctx.arc(l.tx, l.ty, 260, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -1166,15 +1196,9 @@ export class MatchRenderer {
     }
   }
 
-  private drawScreenOverlays(
-    ctx: CanvasRenderingContext2D,
-    engine: MatchEngine,
-    W: number,
-    H: number,
-  ): void {
-    const uiScale = Math.min(1, W / 780);
+  private drawScreenOverlays(ctx: CanvasRenderingContext2D, engine: MatchEngine, W: number, H: number): void {
+    const uiScale = Math.min(1, W / 820);
 
-    // 1. Overdrive fiery screen aura
     if (engine.overdriveTimer > 0) {
       const pulse = 0.25 + Math.sin(this.time * 14) * 0.1;
       const grad = ctx.createRadialGradient(W / 2, H / 2, W * 0.32, W / 2, H / 2, W * 0.62);
@@ -1184,7 +1208,6 @@ export class MatchRenderer {
       ctx.fillRect(0, 0, W, H);
     }
 
-    // 2. Anime Diagonal Pixel Cut-In Banner
     if (engine.cutIn && engine.cutIn.active) {
       const ci = engine.cutIn;
       const prog = 1 - ci.timer / ci.duration;
@@ -1211,7 +1234,6 @@ export class MatchRenderer {
       }
       ctx.globalAlpha = 1;
 
-      // Enlarged crisp 48x48 Portrait + live ROARING Big-Head overlay on Cut-In!
       const sprites = sharedSpriteBank.getPlayerSprites(ci.player, ci.kit);
       const pSize = Math.round(98 * uiScale);
       const pxX = -W * 0.37 - (1 - slideIn) * 200 * uiScale;
@@ -1219,11 +1241,14 @@ export class MatchRenderer {
       ctx.fillRect(pxX - 4, -pSize / 2 - 4, pSize + 8, pSize + 8);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(sprites.portrait, pxX, -pSize / 2, pSize, pSize);
-      // Overlay the roaring 'hype' face right onto the portrait's head zone so they literally SCREAM on Cut-In!
       const hypeHead = sprites.heads.hype;
-      const headW = pSize * (32 / 48);
-      const headH = pSize * (30 / 48);
-      ctx.drawImage(hypeHead, pxX + pSize * (8 / 48), -pSize / 2 + pSize * (4 / 48), headW, headH);
+      ctx.drawImage(
+        hypeHead,
+        pxX + pSize * (8 / 48),
+        -pSize / 2 + pSize * (4 / 48),
+        pSize * (32 / 48),
+        pSize * (30 / 48),
+      );
 
       const textX = pxX + pSize + Math.round(20 * uiScale);
       ctx.textAlign = 'left';
@@ -1244,7 +1269,6 @@ export class MatchRenderer {
       ctx.restore();
     }
 
-    // 3. Score Splash Banner (Dunk / Alley-Oop / Three / Buzzer!)
     if (engine.scoreBanner && engine.scoreBanner.active && engine.phase === 'score_celebration') {
       const sb = engine.scoreBanner;
       const teamColor = sb.scoringTeam === 'home' ? this.homeKit.primary : this.awayKit.primary;
@@ -1284,11 +1308,7 @@ export class MatchRenderer {
 
       ctx.font = '900 18px "Noto Sans TC", sans-serif';
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(
-        `${sb.scorerName} "${sb.scorerNickname}" (+${sb.pointsAdded})`,
-        0,
-        24,
-      );
+      ctx.fillText(`${sb.scorerName} "${sb.scorerNickname}" (+${sb.pointsAdded})`, 0, 24);
 
       if (sb.dunkCode && sb.dunkName) {
         ctx.font = 'bold 13px "Noto Sans TC", sans-serif';

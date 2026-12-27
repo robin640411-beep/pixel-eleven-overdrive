@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  COURT_W,
+  HOOP_Y,
+  PAINT_BOTTOM,
+  PAINT_DEPTH,
+  PAINT_TOP,
+  RIGHT_HOOP_X,
+  RIM_Z,
+} from '../engine/constants';
+import {
   DUNK_CATALOG,
   evaluateDunkChoreography,
   type DunkMoveDef,
@@ -34,18 +43,17 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
     [filter],
   );
 
-  // Live 60fps mini-court preview loop demonstrating the EXACT choreography of `selected`!
+  // Live 60fps NBA Jam Horizontal Side-View preview loop using real world right-hoop coordinates!
   useEffect(() => {
     const club = STARTER_CLUBS[0];
     const dunker = club.starters[1]; // MAYA "SPARK"
     const sprites = sharedSpriteBank.getPlayerSprites(dunker, club.kit);
     const vfx = new VfxSystem('starlight_dome');
 
-    const HOOP_X = 270;
-    const HOOP_Y = 108;
-    const RIM_Z = 92;
-    const START_X = 148;
-    const START_Y = 262;
+    const START_X = 760;
+    const START_Y = 204;
+    const VIEW_OFFSET_X = 420 - RIGHT_HOOP_X; // Maps RIGHT_HOOP_X (1042) -> 420px
+    const VIEW_OFFSET_Y = 194 - HOOP_Y; // Maps HOOP_Y (190) -> 194px (both top & bottom sidelines visible!)
 
     let rafId = 0;
     let last = performance.now();
@@ -53,6 +61,8 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
     let impacted = false;
     let rimFlex = 0;
     let rimVel = 0;
+    let netSwing = 0;
+    let netVel = 0;
     let shake = 0;
 
     const loop = (now: number) => {
@@ -61,10 +71,15 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
       cycleT += dt;
       vfx.update(dt, 'starlight_dome');
 
-      // Rim spring
+      // Rim & net springs
       const rimAcc = -180 * rimFlex - 10 * rimVel;
       rimVel += rimAcc * dt;
       rimFlex += rimVel * dt;
+
+      const netAcc = -150 * netSwing - 8 * netVel;
+      netVel += netAcc * dt;
+      netSwing += netVel * dt;
+
       if (shake > 0) shake = Math.max(0, shake - dt * 2.5);
 
       const flightDur = selected.duration;
@@ -75,13 +90,15 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
       }
 
       const t = Math.min(1, cycleT / flightDur);
-      const ev = evaluateDunkChoreography(selected, t, START_X, START_Y, HOOP_X, HOOP_Y);
+      const ev = evaluateDunkChoreography(selected, t, START_X, START_Y, RIGHT_HOOP_X, HOOP_Y);
 
       if (t >= 1 && !impacted) {
         impacted = true;
-        rimVel = 155;
+        rimVel = 165;
+        netVel = 120;
         shake = 0.85;
         vfx.spawnDunkExplosion(
+          'right',
           selected.impact,
           selected.code,
           selected.name,
@@ -96,75 +113,160 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
         if (ctx) {
           const W = canvas.width;
           const H = canvas.height;
+          const dest = vfx.rightDestruct;
+
           ctx.save();
           ctx.imageSmoothingEnabled = false;
-          ctx.fillStyle = '#090e1d';
+
+          // Deep arena backdrop
+          ctx.fillStyle = '#070b18';
           ctx.fillRect(0, 0, W, H);
+
+          // Upper arena LED banner + crowd dots
+          ctx.fillStyle = '#111b36';
+          ctx.fillRect(0, 0, W, 68);
+          ctx.fillStyle = '#020617';
+          ctx.fillRect(0, 62, W, 16);
+          ctx.fillStyle = '#facc15';
+          ctx.font = 'bold 9px monospace';
+          ctx.fillText(
+            `★ NBA JAM SIDE-VIEW LAB ★  ${selected.code} ${selected.enName}  ★  BOOMSHAKALAKA!! ★`,
+            16,
+            73,
+          );
 
           const sx = (Math.random() - 0.5) * shake * shake * 12;
           const sy = (Math.random() - 0.5) * shake * shake * 10;
-          ctx.translate(sx, sy);
+          ctx.translate(VIEW_OFFSET_X + sx, VIEW_OFFSET_Y + sy);
 
-          // Mini Hardwood Half-Court
-          for (let i = 0; i < 12; i++) {
-            ctx.fillStyle = i % 2 === 0 ? '#b98245' : '#ad7539';
-            ctx.fillRect(20 + i * 42, 72, 43, H - 86);
+          // Right Attacking Half-Court Hardwood Planks (world coords, strictly below LED banner)
+          const courtStart = 600;
+          const courtTop = 80;
+          const courtBot = 300;
+          const courtSpanH = courtBot - courtTop;
+          for (let py = courtTop; py < courtBot; py += 16) {
+            ctx.fillStyle = Math.floor((py - courtTop) / 16) % 2 === 0 ? '#be8647' : '#b27a3d';
+            ctx.fillRect(courtStart, py, COURT_W - courtStart, Math.min(16, courtBot - py));
           }
+
+          // Right Painted Key
           ctx.fillStyle = 'rgba(30, 58, 138, 0.88)';
-          ctx.fillRect(HOOP_X - 70, 72, 140, 145);
+          ctx.fillRect(COURT_W - PAINT_DEPTH, PAINT_TOP, PAINT_DEPTH, PAINT_BOTTOM - PAINT_TOP);
+
+          // Court Markings (clipped strictly to hardwood floor so 3pt arc NEVER crosses LED banner!)
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(courtStart, courtTop, COURT_W - courtStart + 2, courtSpanH);
+          ctx.clip();
+
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 2.5;
-          ctx.strokeRect(20, 72, W - 40, H - 86);
-          ctx.strokeRect(HOOP_X - 70, 72, 140, 145);
+          ctx.strokeRect(courtStart, courtTop, COURT_W - courtStart, courtSpanH);
+          ctx.strokeRect(COURT_W - PAINT_DEPTH, PAINT_TOP, PAINT_DEPTH, PAINT_BOTTOM - PAINT_TOP);
 
-          // Crater under basket
-          if (vfx.craterTimer > 0) {
-            ctx.fillStyle = 'rgba(9, 13, 22, 0.85)';
+          // Right 3-point arc with proper corner-3 straight lines connected to baseline
+          const cornerYTop = courtTop + 14;
+          const cornerYBot = courtBot - 14;
+          const dyC = HOOP_Y - cornerYTop;
+          const previewArcR = 176;
+          const thetaC = Math.asin(Math.min(0.95, dyC / previewArcR));
+          const dxC = Math.sqrt(Math.max(0, previewArcR * previewArcR - dyC * dyC));
+
+          ctx.beginPath();
+          ctx.moveTo(COURT_W, cornerYTop);
+          ctx.lineTo(RIGHT_HOOP_X - dxC, cornerYTop);
+          ctx.arc(RIGHT_HOOP_X, HOOP_Y, previewArcR, Math.PI + thetaC, Math.PI - thetaC, true);
+          ctx.lineTo(COURT_W, cornerYBot);
+          ctx.stroke();
+          ctx.restore();
+
+          // Crater on floor under right basket
+          if (dest.craterTimer > 0) {
+            ctx.fillStyle = 'rgba(9, 13, 22, 0.86)';
             ctx.beginPath();
-            ctx.ellipse(HOOP_X, HOOP_Y + 14, 40, 16, 0, 0, Math.PI * 2);
+            ctx.ellipse(RIGHT_HOOP_X - 8, HOOP_Y + 8, 42, 16, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#fb923c';
+            ctx.lineWidth = 2;
             ctx.stroke();
           }
 
-          // Backboard + Rim
+          // Side-Profile Right Stanchion & Glass Backboard (matching MatchRenderer)
           const rimScreenY = HOOP_Y - RIM_Z * 0.72 + rimFlex * 0.5;
-          ctx.fillStyle = '#1e293b';
-          ctx.fillRect(HOOP_X - 5, 24, 10, 56);
-          ctx.fillStyle = 'rgba(226, 232, 240, 0.25)';
-          ctx.fillRect(HOOP_X - 36, rimScreenY - 36, 72, 42);
-          ctx.strokeStyle = '#f8fafc';
-          ctx.lineWidth = 3;
-          ctx.strokeRect(HOOP_X - 36, rimScreenY - 36, 72, 42);
+          const boardX = RIGHT_HOOP_X + 18;
+          const poleX = COURT_W + 20;
 
-          if (vfx.shatteredGlassTimer > 0) {
+          // Floor shadow of stanchion
+          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          ctx.fillRect(COURT_W + 4, HOOP_Y - 12, 30, 26);
+
+          // Heavy base & vertical steel stanchion
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(poleX - 10, HOOP_Y - 10, 24, 20);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(poleX - 5, rimScreenY - 38, 10, HOOP_Y - (rimScreenY - 38));
+          // Angled boom arm to backboard
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(boardX + 4, rimScreenY - 22, poleX - boardX - 4, 8);
+
+          // Angled 2.5D Side-Perspective Glass Backboard
+          ctx.fillStyle = 'rgba(226, 232, 240, 0.28)';
+          ctx.beginPath();
+          ctx.moveTo(boardX - 4, rimScreenY - 40);
+          ctx.lineTo(boardX + 12, rimScreenY - 32);
+          ctx.lineTo(boardX + 12, rimScreenY + 14);
+          ctx.lineTo(boardX - 4, rimScreenY + 6);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = '#f8fafc';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          // Red shooter's square
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(boardX - 1, rimScreenY - 18);
+          ctx.lineTo(boardX + 7, rimScreenY - 14);
+          ctx.lineTo(boardX + 7, rimScreenY + 2);
+          ctx.lineTo(boardX - 1, rimScreenY - 2);
+          ctx.closePath();
+          ctx.stroke();
+
+          if (dest.shatteredGlassTimer > 0) {
             ctx.strokeStyle = '#bae6fd';
             ctx.lineWidth = 2;
             for (let i = 0; i < 8; i++) {
               const a = (i * Math.PI) / 4;
               ctx.beginPath();
-              ctx.moveTo(HOOP_X, rimScreenY - 14);
-              ctx.lineTo(HOOP_X + Math.cos(a) * 32, rimScreenY - 14 + Math.sin(a) * 18);
+              ctx.moveTo(boardX + 4, rimScreenY - 12);
+              ctx.lineTo(boardX + 4 + Math.cos(a) * 20, rimScreenY - 12 + Math.sin(a) * 24);
               ctx.stroke();
             }
           }
 
-          // Net & Rim
+          // Side-view Net & Orange Rim
           ctx.strokeStyle = '#f8fafc';
           ctx.lineWidth = 1.5;
           for (let i = -3; i <= 3; i++) {
+            const topX = RIGHT_HOOP_X + i * 3.8;
+            const botX = RIGHT_HOOP_X + i * 2.2 + netSwing * 0.14;
             ctx.beginPath();
-            ctx.moveTo(HOOP_X + i * 4, rimScreenY + 2);
-            ctx.lineTo(HOOP_X + i * 2.5, rimScreenY + 22);
+            ctx.moveTo(topX, rimScreenY + 2);
+            ctx.lineTo(botX, rimScreenY + 23);
             ctx.stroke();
           }
-          ctx.strokeStyle = '#ea580c';
+          // Rim bracket
+          ctx.fillStyle = '#ea580c';
+          ctx.fillRect(RIGHT_HOOP_X + 11, rimScreenY - 2, 7, 4);
+          ctx.strokeStyle = '#f97316';
           ctx.lineWidth = 3.5;
           ctx.beginPath();
-          ctx.ellipse(HOOP_X, rimScreenY, 13, 4.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(RIGHT_HOOP_X, rimScreenY, 13, 4.5, 0, 0, Math.PI * 2);
           ctx.stroke();
 
-          // Helper to draw Big-Head dunker at pose
+          // Helper to draw Big-Head dunker at side-profile pose
           const drawDunker = (
             px: number,
             py: number,
@@ -214,7 +316,7 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
             drawDunker(cl.x, cl.y, cl.z, 0, 1, cl.alpha);
           }
 
-          // Active Dunker (or hanging on rim / celebrating!)
+          // Active Dunker (flying left-to-right into right hoop, then rim hang / land!)
           const inFlight = cycleT <= flightDur;
           if (inFlight) {
             if (ev.showCape) {
@@ -222,8 +324,8 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
               ctx.beginPath();
               const cy = ev.y - ev.z * 0.72 - 18;
               ctx.moveTo(ev.x, cy);
-              ctx.lineTo(ev.x - 42, cy + 12);
-              ctx.lineTo(ev.x - 34, cy + 26);
+              ctx.lineTo(ev.x - 44, cy + 12);
+              ctx.lineTo(ev.x - 36, cy + 28);
               ctx.closePath();
               ctx.fill();
             }
@@ -268,30 +370,30 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
             ctx.shadowBlur = 0;
           } else {
             const hang = selected.impact === 'rim_hang_swing' && cycleT < flightDur + 0.65;
-            drawDunker(HOOP_X, HOOP_Y + (hang ? 6 : 22), hang ? 56 : 0, 0, 1);
+            drawDunker(RIGHT_HOOP_X - (hang ? 8 : 26), HOOP_Y + (hang ? 4 : 14), hang ? 56 : 0, 0, 1);
           }
 
-          // Zeus Bolt / Inferno / Blackhole / Particles!
-          if (vfx.zeusBoltTimer > 0) {
+          // Zeus Bolt / Inferno / Blackhole / Shockwaves / Particles (aligned in exact world coords!)
+          if (dest.zeusBoltTimer > 0) {
             ctx.strokeStyle = '#fef08a';
             ctx.lineWidth = 6;
             ctx.beginPath();
-            ctx.moveTo(HOOP_X, 0);
-            ctx.lineTo(HOOP_X - 10, rimScreenY - 40);
-            ctx.lineTo(HOOP_X + 12, rimScreenY - 15);
-            ctx.lineTo(HOOP_X, rimScreenY + 20);
+            ctx.moveTo(RIGHT_HOOP_X, rimScreenY - 140);
+            ctx.lineTo(RIGHT_HOOP_X - 10, rimScreenY - 50);
+            ctx.lineTo(RIGHT_HOOP_X + 12, rimScreenY - 18);
+            ctx.lineTo(RIGHT_HOOP_X, rimScreenY + 20);
             ctx.stroke();
           }
-          if (vfx.infernoPillarTimer > 0) {
+          if (dest.infernoPillarTimer > 0) {
             ctx.fillStyle = 'rgba(255, 77, 46, 0.72)';
-            ctx.fillRect(HOOP_X - 18, 0, 36, rimScreenY + 40);
+            ctx.fillRect(RIGHT_HOOP_X - 18, rimScreenY - 140, 36, 185);
           }
-          if (vfx.blackholeTimer > 0) {
+          if (dest.blackholeTimer > 0) {
             ctx.fillStyle = '#09051a';
             ctx.strokeStyle = '#a855f7';
             ctx.lineWidth = 4;
             ctx.beginPath();
-            ctx.arc(HOOP_X, rimScreenY, 30 * vfx.blackholeTimer, 0, Math.PI * 2);
+            ctx.arc(RIGHT_HOOP_X, rimScreenY, 30 * dest.blackholeTimer, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
           }
@@ -331,7 +433,7 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
       <div className="px-panel gallery-modal" onClick={(e) => e.stopPropagation()}>
         <div className="gallery-header">
           <div>
-            <div className="panel-eyebrow">100 OUTRAGEOUS DUNK CHOREOGRAPHIES</div>
+            <div className="panel-eyebrow">100 OUTRAGEOUS SIDE-VIEW DUNK CHOREOGRAPHIES</div>
             <h2 style={{ margin: '2px 0 0', fontSize: 20 }}>
               🔥 100 種狂暴灌籃動作圖鑑（已實戰解鎖 {unlockedSet.size} / 100）
             </h2>
@@ -341,7 +443,7 @@ export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) =
           </button>
         </div>
 
-        {/* Live 60fps Demo Preview Stage */}
+        {/* Live 60fps NBA Jam Side-View Demo Preview Stage */}
         <div className="gallery-preview-row">
           <canvas ref={canvasRef} width={540} height={310} className="gallery-canvas" />
           <div className="gallery-selected-info">

@@ -40,7 +40,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <span className="hero-title-en">STREET HOOPS 3v3: OVERDRIVE</span>
         </h1>
         <p className="hero-subtitle">
-          半場 3v3 搶 21 分零冷場對決！實體擋拆、腳踝終結晃倒、空中接力炸框、ON FIRE 燃燒火焰與 Roguelike 街頭爭霸盃。
+          經典 NBA JAM 橫向全場 3v3（左右雙籃框快攻對決）！男女混編誇張大頭球星、100 種狂暴灌籃動作、空中接力炸碎玻璃籃板與 Roguelike 街頭爭霸盃。
         </p>
       </div>
 
@@ -90,7 +90,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
 
               <div className="club-tags">
-                <span className="mini-chip">3v3 半場制</span>
+                <span className="mini-chip">NBA JAM 全場雙框 3v3</span>
                 <span className="mini-chip" style={{ color: tac.color }}>
                   招牌 {tac.name}
                 </span>
@@ -111,9 +111,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       <div className="title-footer-hints">
-        <span>📱 專為手機直式半場優化，單手也能爽打 3v3</span>
+        <span>🕹️ 經典 <strong>NBA JAM 橫向捲動視角</strong>（我方攻右框・對手攻左框・全場狂飆快攻！）</span>
         <span>💥 內建 <strong>100 種真實獨立動作灌籃</strong>（空翻、720°、炸碎籃板、衝出大氣層！）</span>
-        <span>⚡ 關鍵時刻 <strong>CLUTCH TIME</strong> 一鍵呼叫空接暴扣／三分雨</span>
+        <span>📱 電腦寬螢幕＋手機直／橫式雙介面支援，單手也能一鍵指揮 <strong>CLUTCH TIME</strong></span>
       </div>
 
       {showGallery && <DunkGalleryModal onClose={() => setShowGallery(false)} />}

@@ -1,11 +1,12 @@
-import type { BallState, SkillId } from '../game/types';
+import type { BallState, SkillId, TeamSide } from '../game/types';
 import {
   BALL_RADIUS,
   COURT_H,
-  COURT_W,
+  getTargetHoopX,
   GRAVITY,
-  HOOP_X,
   HOOP_Y,
+  LEFT_HOOP_X,
+  RIGHT_HOOP_X,
   RIM_RADIUS,
   RIM_Z,
 } from './constants';
@@ -29,29 +30,27 @@ export function createHoopSpring(): HoopSpringState {
 }
 
 export function triggerRimDunkImpulse(hoop: HoopSpringState, force = 1): void {
-  hoop.rimVel += 115 * force;
-  hoop.netVel += (Math.random() > 0.5 ? 1 : -1) * 145 * force;
-  hoop.boardShake = Math.min(1, hoop.boardShake + 0.85 * force);
+  hoop.rimVel += 125 * force;
+  hoop.netVel += (Math.random() > 0.5 ? 1 : -1) * 150 * force;
+  hoop.boardShake = Math.min(1, hoop.boardShake + 0.9 * force);
 }
 
 export function triggerNetSwishImpulse(hoop: HoopSpringState, force = 1): void {
-  hoop.netVel += (Math.random() > 0.5 ? 1 : -1) * 105 * force;
-  hoop.rimVel += 22 * force;
+  hoop.netVel += (Math.random() > 0.5 ? 1 : -1) * 110 * force;
+  hoop.rimVel += 24 * force;
 }
 
 export function triggerRimClangImpulse(hoop: HoopSpringState): void {
-  hoop.rimVel += 52;
+  hoop.rimVel += 54;
   hoop.boardShake = Math.min(1, hoop.boardShake + 0.35);
 }
 
 export function stepHoopSpring(hoop: HoopSpringState, dt: number): void {
-  // Rim spring
   const rimAcc = -190 * hoop.rimFlex - 11 * hoop.rimVel;
   hoop.rimVel += rimAcc * dt;
   hoop.rimFlex += hoop.rimVel * dt;
   hoop.rimFlex = Math.max(-14, Math.min(18, hoop.rimFlex));
 
-  // Net pendulum spring
   const netAcc = -110 * hoop.netSwing - 5.5 * hoop.netVel;
   hoop.netVel += netAcc * dt;
   hoop.netSwing += hoop.netVel * dt;
@@ -104,17 +103,21 @@ export function launchBallisticArc(
 export interface BallStepResult {
   madeBasket: boolean;
   rimMissed: boolean;
+  hoopSide: 'left' | 'right' | null;
   floorBounce: { x: number; y: number; intensity: number } | null;
 }
 
 export function stepBasketballPhysics(
   ball: BallState,
   dt: number,
-  hoop: HoopSpringState,
+  leftHoop: HoopSpringState,
+  rightHoop: HoopSpringState,
+  shootingTeam: TeamSide,
 ): BallStepResult {
   const result: BallStepResult = {
     madeBasket: false,
     rimMissed: false,
+    hoopSide: null,
     floorBounce: null,
   };
 
@@ -136,7 +139,6 @@ export function stepBasketballPhysics(
   ball.z += ball.vz * dt;
   ball.rotAngle += (Math.hypot(ball.vx, ball.vy) * dt) / (BALL_RADIUS * 1.1) + dt * 4;
 
-  // Record glowing trail during shots, alley-oops, skilled passes & on-fire plays!
   const showTrail =
     ball.flightMode === 'shot' ||
     ball.flightMode === 'alley_oop' ||
@@ -151,43 +153,47 @@ export function stepBasketballPhysics(
       size: ball.isOnFireBall || ball.activeSkill ? 8 : 5.5,
       alpha: ball.isOnFireBall || ball.activeSkill ? 0.95 : 0.65,
     });
-    if (ball.trail.length > 24) ball.trail.shift();
+    if (ball.trail.length > 26) ball.trail.shift();
   }
   for (let i = ball.trail.length - 1; i >= 0; i--) {
     ball.trail[i].alpha -= dt * 2.8;
     if (ball.trail[i].alpha <= 0.03) ball.trail.splice(i, 1);
   }
 
-  // Rim plane crossing check during active shot!
+  // Rim plane crossing check at the active target hoop (left or right!)
   if (ball.flightMode === 'shot' && prevZ >= RIM_Z && ball.z < RIM_Z && ball.vz < 0) {
-    const distHoop = Math.hypot(ball.x - HOOP_X, ball.y - HOOP_Y);
-    if (ball.shotWillMake && distHoop < RIM_RADIUS + 16) {
-      // SWISH THROUGH THE RIM!
-      ball.x = HOOP_X;
+    const targetHoopX = getTargetHoopX(shootingTeam);
+    const hoopSide: 'left' | 'right' = targetHoopX === LEFT_HOOP_X ? 'left' : 'right';
+    const activeHoop = hoopSide === 'left' ? leftHoop : rightHoop;
+    const distHoop = Math.hypot(ball.x - targetHoopX, ball.y - HOOP_Y);
+
+    if (ball.shotWillMake && distHoop < RIM_RADIUS + 18) {
+      ball.x = targetHoopX;
       ball.y = HOOP_Y;
       ball.vx *= 0.14;
       ball.vy *= 0.14;
-      ball.vz = -145;
+      ball.vz = -150;
       ball.flightMode = 'loose';
-      triggerNetSwishImpulse(hoop, ball.isOnFireBall || ball.shotValue === 3 ? 1.35 : 1);
+      triggerNetSwishImpulse(activeHoop, ball.isOnFireBall || ball.shotValue === 3 ? 1.35 : 1);
       result.madeBasket = true;
+      result.hoopSide = hoopSide;
       return result;
     }
 
-    if (distHoop < RIM_RADIUS + 26) {
-      // CLANG OFF THE RIM -> Pop up for an exciting rebound battle!
-      triggerRimClangImpulse(hoop);
-      const ang = Math.PI * 0.22 + Math.random() * Math.PI * 0.56; // bounce forward toward paint
-      const bounceSpd = 95 + Math.random() * 85;
-      ball.vx = Math.cos(ang) * bounceSpd * (Math.random() > 0.5 ? 1 : -1);
-      ball.vy = Math.abs(Math.sin(ang)) * bounceSpd + 35;
-      ball.vz = 175 + Math.random() * 80;
+    if (distHoop < RIM_RADIUS + 28) {
+      triggerRimClangImpulse(activeHoop);
+      const inwardDir = hoopSide === 'right' ? -1 : 1;
+      const bounceSpd = 95 + Math.random() * 95;
+      ball.vx = inwardDir * bounceSpd;
+      ball.vy = (Math.random() - 0.5) * 140;
+      ball.vz = 175 + Math.random() * 85;
       ball.z = RIM_Z + 2;
       ball.flightMode = 'rebound';
       ball.activeSkill = null;
       ball.isOnFireBall = false;
       ball.isBuzzerShot = false;
       result.rimMissed = true;
+      result.hoopSide = hoopSide;
       return result;
     }
   }
@@ -209,25 +215,23 @@ export function stepBasketballPhysics(
       ball.vz = 0;
       ball.vx *= Math.pow(0.92, dt * 60);
       ball.vy *= Math.pow(0.92, dt * 60);
-      if (ball.flightMode === 'shot') {
-        ball.flightMode = 'rebound';
-      }
+      if (ball.flightMode === 'shot') ball.flightMode = 'rebound';
     }
   }
 
-  // Keep ball cleanly inside streetball cage bounds (bounce softly off fence/baseline!)
-  if (ball.x < 16) {
-    ball.x = 16;
+  // Keep ball cleanly inside full-court side-view bounds
+  if (ball.x < LEFT_HOOP_X - 24) {
+    ball.x = LEFT_HOOP_X - 24;
     ball.vx = Math.abs(ball.vx) * 0.65;
-  } else if (ball.x > COURT_W - 16) {
-    ball.x = COURT_W - 16;
+  } else if (ball.x > RIGHT_HOOP_X + 24) {
+    ball.x = RIGHT_HOOP_X + 24;
     ball.vx = -Math.abs(ball.vx) * 0.65;
   }
-  if (ball.y < 36) {
-    ball.y = 36;
+  if (ball.y < 24) {
+    ball.y = 24;
     ball.vy = Math.abs(ball.vy) * 0.65;
-  } else if (ball.y > COURT_H - 18) {
-    ball.y = COURT_H - 18;
+  } else if (ball.y > COURT_H - 20) {
+    ball.y = COURT_H - 20;
     ball.vy = -Math.abs(ball.vy) * 0.65;
   }
 

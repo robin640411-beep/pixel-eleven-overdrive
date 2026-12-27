@@ -817,9 +817,84 @@ body,
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 10px 14px 14px;
-  gap: 10px;
+  padding: 8px 14px 10px;
+  gap: 7px;
   background: #050812;
+}
+
+.desktop-match-topbar {
+  width: min(100%, 1080px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  flex-wrap: wrap;
+}
+
+.desktop-topbar-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.desktop-topbar-sub {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.scorebug.desktop-scorebug-inline {
+  position: static;
+  transform: none;
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+.desktop-topbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+
+.desktop-topbar-controls .px-btn-mini {
+  white-space: nowrap;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+.desktop-commentary-bar {
+  width: min(100%, 1080px);
+  background: rgba(11, 16, 32, 0.94);
+  border: 1px solid #334155;
+  padding: 5px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 3px;
+}
+
+.desktop-commentary-bar.tone-goal {
+  border-color: var(--gold);
+  color: #fde047;
+}
+
+.desktop-commentary-bar.tone-hype {
+  border-color: #f97316;
+  color: #fed7aa;
+}
+
+.desktop-commentary-bar.tone-save {
+  border-color: #10b981;
+  color: #a7f3d0;
 }
 
 .broadcast-stage {
@@ -1063,11 +1138,11 @@ body,
 
 /* Bottom Touchline Coach Dock */
 .coach-dock {
-  width: min(100%, 1140px);
+  width: min(100%, 1080px);
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) 240px minmax(0, 1.1fr);
+  grid-template-columns: minmax(0, 1.55fr) 225px minmax(0, 1fr);
   gap: 10px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   align-items: center;
 }
 
@@ -1078,7 +1153,7 @@ body,
 }
 
 .dock-tac-btn {
-  padding: 8px 6px;
+  padding: 8px 4px;
   background: #0d1428;
   border: 2px solid #2a3b63;
   color: #cbd5e1;
@@ -1086,15 +1161,18 @@ body,
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  gap: 4px;
   font-weight: 900;
   font-size: 13px;
 }
 
 .dock-tac-btn span {
   font-family: 'Press Start 2P', monospace;
-  font-size: 9px;
-  opacity: 0.75;
+  font-size: 8px;
+  line-height: 1.35;
+  white-space: nowrap;
+  opacity: 0.78;
 }
 
 .dock-tac-btn.active {
@@ -1313,12 +1391,12 @@ body,
 }
 
 .broadcast-stage.bball-desktop-stage {
-  width: min(100%, 920px);
-  aspect-ratio: 800 / 540;
+  width: min(100%, 1080px, calc((100dvh - 220px) * 16 / 9));
+  aspect-ratio: 16 / 9;
 }
 
 .broadcast-stage.bball-portrait-stage {
-  aspect-ratio: 540 / 460;
+  aspect-ratio: 560 / 400;
 }
 
 /* ============================================================
@@ -1555,13 +1633,18 @@ button,
 }
 
 .mobile-tool-btns {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
+  width: 100%;
 }
 
 .mobile-tool-btns .px-btn-mini {
-  padding: 4px 7px;
+  padding: 5px 2px;
   font-size: 11px;
+  white-space: nowrap;
+  text-align: center;
+  overflow: hidden;
 }
 
 .broadcast-stage.portrait-stage {
@@ -1817,19 +1900,30 @@ button,
 /* Mobile Landscape Compact Fullscreen Mode */
 @media (max-height: 520px) and (orientation: landscape) {
   .match-shell {
-    padding: 4px env(safe-area-inset-right, 6px) 4px env(safe-area-inset-left, 6px);
-    gap: 4px;
+    padding: 3px env(safe-area-inset-right, 6px) 3px env(safe-area-inset-left, 6px);
+    gap: 3px;
   }
 
-  .broadcast-stage {
-    max-height: calc(100dvh - 86px);
-    width: auto;
-    max-width: 100%;
+  .desktop-match-topbar {
+    padding: 3px 6px;
+    gap: 6px;
+  }
+
+  .desktop-topbar-meta {
+    display: none;
+  }
+
+  .desktop-commentary-bar {
+    display: none;
+  }
+
+  .broadcast-stage.bball-desktop-stage {
+    width: min(100%, calc((100dvh - 122px) * 16 / 9));
   }
 
   .coach-dock {
     grid-template-columns: 1.4fr 190px 1fr;
-    padding: 5px 8px;
+    padding: 4px 8px;
     gap: 6px;
   }
 
@@ -1842,15 +1936,18 @@ button,
     display: none;
   }
 
-  .scorebug {
-    top: 4px;
-    transform: translateX(-50%) scale(0.84);
-    transform-origin: top center;
+  .scorebug.desktop-scorebug-inline .sb-team {
+    padding: 3px 6px;
+    font-size: 11px;
   }
 
-  .commentary-ticker {
-    top: 40px;
-    font-size: 11px;
-    padding: 3px 10px;
+  .scorebug.desktop-scorebug-inline .sb-score {
+    padding: 3px 8px;
+    font-size: 13px;
+  }
+
+  .scorebug.desktop-scorebug-inline .sb-clock {
+    padding: 3px 6px;
+    font-size: 10px;
   }
 }

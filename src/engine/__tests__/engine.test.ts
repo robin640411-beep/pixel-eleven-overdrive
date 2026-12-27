@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { HOOP_X, HOOP_Y, isBehindThreePointArc, RIM_Z, SIM_DT } from '../constants';
+import {
+  HOOP_Y,
+  isBehindThreePointArc,
+  LEFT_HOOP_X,
+  RIGHT_HOOP_X,
+  RIM_Z,
+  SIM_DT,
+} from '../constants';
 import { DUNK_CATALOG, evaluateDunkChoreography } from '../dunkCatalog';
 import { MatchEngine, type MatchConfig } from '../matchEngine';
 import { createHoopSpring, launchBallisticArc, stepBasketballPhysics } from '../physics';
@@ -26,18 +33,25 @@ function makeTestConfig(clubIdx = 0, roundIdx = 0): MatchConfig {
   };
 }
 
-describe('3v3 Half-Court 3D Ballistic Physics & Hoop Springs', () => {
-  it('accurately detects inside vs behind the 3-point arc', () => {
-    expect(isBehindThreePointArc(HOOP_X, HOOP_Y + 60)).toBe(false);
-    expect(isBehindThreePointArc(HOOP_X, HOOP_Y + 215)).toBe(true);
-    expect(isBehindThreePointArc(55, 95)).toBe(true); // corner 3!
+describe('NBA Jam Full-Court Dual-Hoop 3D Physics & Springs', () => {
+  it('accurately detects inside vs behind both left & right 3-point arcs', () => {
+    // Home attacks RIGHT hoop
+    expect(isBehindThreePointArc(RIGHT_HOOP_X - 80, HOOP_Y, 'home')).toBe(false);
+    expect(isBehindThreePointArc(RIGHT_HOOP_X - 230, HOOP_Y, 'home')).toBe(true);
+    expect(isBehindThreePointArc(RIGHT_HOOP_X + 10, 32, 'home')).toBe(true); // right corner 3
+
+    // Away attacks LEFT hoop
+    expect(isBehindThreePointArc(LEFT_HOOP_X + 80, HOOP_Y, 'away')).toBe(false);
+    expect(isBehindThreePointArc(LEFT_HOOP_X + 230, HOOP_Y, 'away')).toBe(true);
+    expect(isBehindThreePointArc(LEFT_HOOP_X - 10, 348, 'away')).toBe(true); // left corner 3
   });
 
-  it('arcs a ballistic 3-pointer cleanly through the rim and triggers net swish', () => {
-    const hoop = createHoopSpring();
+  it('arcs a ballistic 3-pointer cleanly through the right rim and triggers net swish', () => {
+    const leftHoop = createHoopSpring();
+    const rightHoop = createHoopSpring();
     const ball: BallState = {
-      x: HOOP_X,
-      y: 300,
+      x: RIGHT_HOOP_X - 240,
+      y: HOOP_Y + 35,
       z: 36,
       vx: 0,
       vy: 0,
@@ -58,25 +72,38 @@ describe('3v3 Half-Court 3D Ballistic Physics & Hoop Springs', () => {
       trail: [],
     };
 
-    launchBallisticArc(ball, HOOP_X, 300, 36, HOOP_X, HOOP_Y, RIM_Z, 0.85);
+    launchBallisticArc(
+      ball,
+      RIGHT_HOOP_X - 240,
+      HOOP_Y + 35,
+      36,
+      RIGHT_HOOP_X,
+      HOOP_Y,
+      RIM_Z,
+      0.85,
+    );
 
     let made = false;
+    let scoredSide: 'left' | 'right' | null = null;
     for (let i = 0; i < 90; i++) {
-      const res = stepBasketballPhysics(ball, SIM_DT, hoop);
+      const res = stepBasketballPhysics(ball, SIM_DT, leftHoop, rightHoop, 'home');
       if (res.madeBasket) {
         made = true;
+        scoredSide = res.hoopSide;
         break;
       }
     }
 
     expect(made).toBe(true);
-    expect(Math.abs(hoop.netVel)).toBeGreaterThan(20);
+    expect(scoredSide).toBe('right');
+    expect(Math.abs(rightHoop.netVel)).toBeGreaterThan(20);
+    expect(Math.abs(leftHoop.netVel)).toBe(0);
     expect(ball.trail.length).toBeGreaterThan(5);
   });
 });
 
-describe('3v3 MatchEngine Headless Stress & Telemetry', () => {
-  it('simulates all 4 streetball courts cleanly without NaN, generating dunks, threes, blocks, and clutch plays', () => {
+describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () => {
+  it('simulates all 4 streetball courts cleanly without NaN, generating fast breaks, dunks, threes, blocks, and clutch plays', () => {
     const summary: string[] = [];
     let totalPoints = 0;
     let totalDunks = 0;
@@ -111,7 +138,7 @@ describe('3v3 MatchEngine Headless Stress & Telemetry', () => {
       );
     }
 
-    console.log('\n[3v3 Streetball Telemetry]\n' + summary.join('\n'));
+    console.log('\n[3v3 Full-Court NBA Jam Telemetry]\n' + summary.join('\n'));
     expect(totalPoints).toBeGreaterThan(80);
     expect(totalDunks).toBeGreaterThanOrEqual(2);
     expect(totalClutch).toBeGreaterThanOrEqual(4);
@@ -141,19 +168,22 @@ describe('3v3 MatchEngine Headless Stress & Telemetry', () => {
     }
   });
 
-  it('provides 100 unique physical dunk choreographies that evaluate cleanly', () => {
+  it('provides 100 unique physical side-view dunk choreographies toward BOTH left & right hoops', () => {
     expect(DUNK_CATALOG.length).toBe(100);
     const sigs = new Set<string>();
     for (const d of DUNK_CATALOG) {
       const sig = `${d.trajectory}|${d.acrobatics}|${d.ballTrick}|${d.impact}`;
       sigs.add(sig);
       for (const t of [0, 0.25, 0.5, 0.75, 1]) {
-        const pose = evaluateDunkChoreography(d, t, 150, 260, HOOP_X, HOOP_Y);
-        expect(Number.isNaN(pose.x)).toBe(false);
-        expect(Number.isNaN(pose.y)).toBe(false);
-        expect(Number.isNaN(pose.z)).toBe(false);
-        expect(Number.isNaN(pose.ballX)).toBe(false);
-        expect(Number.isNaN(pose.ballZ)).toBe(false);
+        const rightPose = evaluateDunkChoreography(d, t, 840, HOOP_Y, RIGHT_HOOP_X, HOOP_Y);
+        const leftPose = evaluateDunkChoreography(d, t, 280, HOOP_Y, LEFT_HOOP_X, HOOP_Y);
+        for (const pose of [rightPose, leftPose]) {
+          expect(Number.isNaN(pose.x)).toBe(false);
+          expect(Number.isNaN(pose.y)).toBe(false);
+          expect(Number.isNaN(pose.z)).toBe(false);
+          expect(Number.isNaN(pose.ballX)).toBe(false);
+          expect(Number.isNaN(pose.ballZ)).toBe(false);
+        }
       }
     }
     expect(sigs.size).toBe(100);

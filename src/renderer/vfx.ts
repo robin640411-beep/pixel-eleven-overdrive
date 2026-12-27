@@ -3,8 +3,9 @@ import {
   ARENA_MARGIN_Y,
   COURT_H,
   COURT_W,
-  HOOP_X,
   HOOP_Y,
+  LEFT_HOOP_X,
+  RIGHT_HOOP_X,
   RIM_Z,
 } from '../engine/constants';
 import type { DunkImpactFinish } from '../engine/dunkCatalog';
@@ -63,6 +64,24 @@ export interface RainDrop {
   speed: number;
 }
 
+export interface HoopDestructionState {
+  shatteredGlassTimer: number;
+  craterTimer: number;
+  zeusBoltTimer: number;
+  infernoPillarTimer: number;
+  blackholeTimer: number;
+}
+
+function createHoopDestruction(): HoopDestructionState {
+  return {
+    shatteredGlassTimer: 0,
+    craterTimer: 0,
+    zeusBoltTimer: 0,
+    infernoPillarTimer: 0,
+    blackholeTimer: 0,
+  };
+}
+
 export class VfxSystem {
   particles: PixelParticle[] = [];
   rings: ShockwaveRing[] = [];
@@ -72,16 +91,12 @@ export class VfxSystem {
   lightningAlpha = 0;
   private lightningCooldown = 5;
 
-  // Persistent outrageous dunk destruction timers!
-  shatteredGlassTimer = 0;
-  craterTimer = 0;
-  zeusBoltTimer = 0;
-  infernoPillarTimer = 0;
-  blackholeTimer = 0;
+  leftDestruct: HoopDestructionState = createHoopDestruction();
+  rightDestruct: HoopDestructionState = createHoopDestruction();
 
   constructor(theme: CourtTheme) {
     if (theme === 'harbor_storm') {
-      for (let i = 0; i < 110; i++) {
+      for (let i = 0; i < 160; i++) {
         this.rainDrops.push({
           x: Math.random() * (COURT_W + ARENA_MARGIN_X * 2) - ARENA_MARGIN_X,
           y: Math.random() * (COURT_H + ARENA_MARGIN_Y * 2) - ARENA_MARGIN_Y,
@@ -92,28 +107,33 @@ export class VfxSystem {
     }
   }
 
+  getDestruct(side: 'left' | 'right'): HoopDestructionState {
+    return side === 'left' ? this.leftDestruct : this.rightDestruct;
+  }
+
   spawnDunkExplosion(
+    hoopSide: 'left' | 'right',
     impact: DunkImpactFinish,
     dunkCode: string,
     dunkName: string,
     trailColor: string,
     accentColor: string,
   ): void {
+    const hx = hoopSide === 'left' ? LEFT_HOOP_X : RIGHT_HOOP_X;
+    const inward = hoopSide === 'left' ? 1 : -1;
     const rimScreenY = HOOP_Y - RIM_Z * 0.72;
+    const dest = this.getDestruct(hoopSide);
 
-    // Trigger signature persistent arena destruction effects!
     if (impact === 'shatter_glass') {
-      this.shatteredGlassTimer = 4.2;
-      // 46 glittering glass shards raining down!
-      for (let i = 0; i < 46; i++) {
-        const ang = Math.random() * Math.PI * 2;
-        const spd = 70 + Math.random() * 240;
+      dest.shatteredGlassTimer = 4.5;
+      for (let i = 0; i < 48; i++) {
+        const spd = 85 + Math.random() * 240;
         this.particles.push({
-          x: HOOP_X + (Math.random() - 0.5) * 64,
-          y: HOOP_Y - 6,
-          z: RIM_Z + 12 + Math.random() * 24,
-          vx: Math.cos(ang) * spd,
-          vy: Math.abs(Math.sin(ang)) * spd * 0.7 + 40,
+          x: hx - inward * 10,
+          y: HOOP_Y + (Math.random() - 0.5) * 32,
+          z: RIM_Z + 12 + Math.random() * 26,
+          vx: inward * (60 + Math.random() * 210),
+          vy: (Math.random() - 0.5) * spd * 0.85,
           vz: 40 + Math.random() * 140,
           gravity: 420,
           size: 3 + Math.floor(Math.random() * 4),
@@ -124,26 +144,26 @@ export class VfxSystem {
           glow: true,
         });
       }
-      this.spawnCallout(HOOP_X, rimScreenY - 24, `💥 ${dunkCode} 玻璃籃板粉碎!!`, '#bae6fd');
+      this.spawnCallout(hx, rimScreenY - 24, `💥 ${dunkCode} 玻璃籃板粉碎!!`, '#bae6fd');
     } else if (impact === 'lightning_strike') {
-      this.zeusBoltTimer = 0.65;
+      dest.zeusBoltTimer = 0.65;
       this.lightningAlpha = 0.55;
-      this.spawnCallout(HOOP_X, rimScreenY - 24, `⚡ ${dunkCode} 天降雷殛!!`, '#facc15');
+      this.spawnCallout(hx, rimScreenY - 24, `⚡ ${dunkCode} 天降雷殛!!`, '#facc15');
     } else if (impact === 'inferno_pillar') {
-      this.infernoPillarTimer = 1.1;
-      this.spawnCallout(HOOP_X, rimScreenY - 24, `🔥 ${dunkCode} 烈焰火柱!!`, '#ff4d2e');
+      dest.infernoPillarTimer = 1.1;
+      this.spawnCallout(hx, rimScreenY - 24, `🔥 ${dunkCode} 烈焰火柱!!`, '#ff4d2e');
     } else if (impact === 'shockwave_crater') {
-      this.craterTimer = 4.2;
-      this.rings.push({ x: HOOP_X, y: HOOP_Y + 12, radius: 10, maxRadius: 155, color: '#fb923c', alpha: 1, lineWidth: 6 });
-      this.spawnCallout(HOOP_X, rimScreenY - 24, `☄️ ${dunkCode} 震裂球場!!`, '#fde047');
+      dest.craterTimer = 4.5;
+      this.rings.push({ x: hx, y: HOOP_Y + 8, radius: 10, maxRadius: 155, color: '#fb923c', alpha: 1, lineWidth: 6 });
+      this.spawnCallout(hx, rimScreenY - 24, `☄️ ${dunkCode} 震裂球場!!`, '#fde047');
     } else if (impact === 'blackhole_vortex') {
-      this.blackholeTimer = 0.95;
-      this.rings.push({ x: HOOP_X, y: rimScreenY, radius: 6, maxRadius: 145, color: '#a855f7', alpha: 1, lineWidth: 5 });
-      this.spawnCallout(HOOP_X, rimScreenY - 24, `🌀 ${dunkCode} 黑洞吞噬!!`, '#e879f9');
+      dest.blackholeTimer = 0.95;
+      this.rings.push({ x: hx, y: rimScreenY, radius: 6, maxRadius: 145, color: '#a855f7', alpha: 1, lineWidth: 5 });
+      this.spawnCallout(hx, rimScreenY - 24, `🌀 ${dunkCode} 黑洞吞噬!!`, '#e879f9');
     } else if (impact === 'sonic_boom') {
       for (let k = 0; k < 3; k++) {
         this.rings.push({
-          x: HOOP_X,
+          x: hx,
           y: rimScreenY,
           radius: 6 + k * 22,
           maxRadius: 165,
@@ -152,17 +172,17 @@ export class VfxSystem {
           lineWidth: 4,
         });
       }
-      this.spawnCallout(HOOP_X, rimScreenY - 24, `💨 ${dunkCode} 音爆破框!!`, '#22d3ee');
+      this.spawnCallout(hx, rimScreenY - 24, `💨 ${dunkCode} 音爆破框!!`, '#22d3ee');
     } else if (impact === 'frost_nova') {
-      this.rings.push({ x: HOOP_X, y: rimScreenY, radius: 8, maxRadius: 125, color: '#38bdf8', alpha: 1, lineWidth: 5 });
-      this.spawnCallout(HOOP_X, rimScreenY - 24, `❄️ ${dunkCode} 絕對零度!!`, '#bae6fd');
+      this.rings.push({ x: hx, y: rimScreenY, radius: 8, maxRadius: 125, color: '#38bdf8', alpha: 1, lineWidth: 5 });
+      this.spawnCallout(hx, rimScreenY - 24, `❄️ ${dunkCode} 絕對零度!!`, '#bae6fd');
     } else if (impact === 'rainbow_confetti') {
       const rainbow = ['#ff4d2e', '#facc15', '#22c55e', '#38bdf8', '#a855f7', '#ec4899'];
       for (let i = 0; i < 65; i++) {
         const ang = Math.random() * Math.PI * 2;
         const spd = 70 + Math.random() * 250;
         this.particles.push({
-          x: HOOP_X,
+          x: hx,
           y: HOOP_Y,
           z: RIM_Z + 10,
           vx: Math.cos(ang) * spd,
@@ -177,18 +197,17 @@ export class VfxSystem {
           glow: true,
         });
       }
-      this.spawnCallout(HOOP_X, rimScreenY - 24, `🎆 ${dunkCode} ${dunkName}`, '#facc15');
+      this.spawnCallout(hx, rimScreenY - 24, `🎆 ${dunkCode} ${dunkName}`, '#facc15');
     } else {
-      this.spawnCallout(HOOP_X, rimScreenY - 22, `💥 ${dunkCode} ${dunkName}`, accentColor);
+      this.spawnCallout(hx, rimScreenY - 22, `💥 ${dunkCode} ${dunkName}`, accentColor);
     }
 
-    // Core fiery/colored slam burst particles for every dunk!
     const palette = [trailColor, accentColor, '#ffffff'];
     for (let i = 0; i < 36; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 65 + Math.random() * 225;
       this.particles.push({
-        x: HOOP_X,
+        x: hx,
         y: HOOP_Y,
         z: RIM_Z,
         vx: Math.cos(ang) * spd,
@@ -204,7 +223,7 @@ export class VfxSystem {
       });
     }
     this.rings.push({
-      x: HOOP_X,
+      x: hx,
       y: rimScreenY,
       radius: 8,
       maxRadius: 115,
@@ -214,7 +233,9 @@ export class VfxSystem {
     });
   }
 
-  spawnSwishSparkles(points: 2 | 3, isOnFire: boolean): void {
+  spawnSwishSparkles(hoopSide: 'left' | 'right', points: 2 | 3, isOnFire: boolean): void {
+    const hx = hoopSide === 'left' ? LEFT_HOOP_X : RIGHT_HOOP_X;
+    const rimScreenY = HOOP_Y - RIM_Z * 0.72;
     const colors = isOnFire
       ? ['#ff4d2e', '#facc15', '#ffffff']
       : points === 3
@@ -225,7 +246,7 @@ export class VfxSystem {
       const ang = Math.random() * Math.PI * 2;
       const spd = 40 + Math.random() * 165;
       this.particles.push({
-        x: HOOP_X,
+        x: hx,
         y: HOOP_Y,
         z: RIM_Z - 6,
         vx: Math.cos(ang) * spd,
@@ -241,8 +262,8 @@ export class VfxSystem {
       });
     }
     this.rings.push({
-      x: HOOP_X,
-      y: HOOP_Y - RIM_Z * 0.72,
+      x: hx,
+      y: rimScreenY,
       radius: 6,
       maxRadius: points === 3 ? 88 : 54,
       color: points === 3 ? '#c084fc' : '#facc15',
@@ -250,19 +271,20 @@ export class VfxSystem {
       lineWidth: 3,
     });
     this.spawnCallout(
-      HOOP_X,
-      HOOP_Y - RIM_Z * 0.72 - 14,
+      hx,
+      rimScreenY - 14,
       isOnFire ? '🔥 ON FIRE SWISH!' : points === 3 ? '🎯 SPLASH +3!' : 'SWISH +2!',
       points === 3 ? '#f0abfc' : '#fde047',
     );
   }
 
-  spawnRimClang(): void {
+  spawnRimClang(hoopSide: 'left' | 'right'): void {
+    const hx = hoopSide === 'left' ? LEFT_HOOP_X : RIGHT_HOOP_X;
     for (let i = 0; i < 14; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 45 + Math.random() * 120;
       this.particles.push({
-        x: HOOP_X,
+        x: hx,
         y: HOOP_Y,
         z: RIM_Z,
         vx: Math.cos(ang) * spd,
@@ -277,7 +299,7 @@ export class VfxSystem {
         glow: true,
       });
     }
-    this.spawnCallout(HOOP_X, HOOP_Y - RIM_Z * 0.72 - 10, 'CLANG!', '#94a3b8');
+    this.spawnCallout(hx, HOOP_Y - RIM_Z * 0.72 - 10, 'CLANG!', '#94a3b8');
   }
 
   spawnBlockSwat(x: number, y: number, isSkill: boolean): void {
@@ -300,15 +322,7 @@ export class VfxSystem {
         glow: true,
       });
     }
-    this.rings.push({
-      x,
-      y: y - 40,
-      radius: 8,
-      maxRadius: 72,
-      color: '#10b981',
-      alpha: 1,
-      lineWidth: 4,
-    });
+    this.rings.push({ x, y: y - 40, radius: 8, maxRadius: 72, color: '#10b981', alpha: 1, lineWidth: 4 });
     this.spawnCallout(x, y - 56, isSkill ? '🖐️ REJECTED!! 釘板大帽' : '🖐️ BLOCKED!', '#34d399');
   }
 
@@ -372,10 +386,10 @@ export class VfxSystem {
     });
   }
 
-  spawnOverdriveBurst(): void {
+  spawnOverdriveBurst(centerX: number): void {
     for (let i = 0; i < 55; i++) {
       this.particles.push({
-        x: Math.random() * COURT_W,
+        x: centerX + (Math.random() - 0.5) * 460,
         y: Math.random() * COURT_H,
         z: 4,
         vx: (Math.random() - 0.5) * 70,
@@ -390,7 +404,7 @@ export class VfxSystem {
         glow: true,
       });
     }
-    this.spawnCallout(COURT_W / 2, COURT_H / 2 - 20, '🔥 ZONE OVERDRIVE!!', '#facc15');
+    this.spawnCallout(centerX, HOOP_Y - 30, '🔥 ZONE OVERDRIVE!!', '#facc15');
   }
 
   spawnCallout(x: number, y: number, text: string, color: string): void {
@@ -436,11 +450,13 @@ export class VfxSystem {
       if (this.callouts[i].life <= 0) this.callouts.splice(i, 1);
     }
 
-    if (this.shatteredGlassTimer > 0) this.shatteredGlassTimer = Math.max(0, this.shatteredGlassTimer - dt);
-    if (this.craterTimer > 0) this.craterTimer = Math.max(0, this.craterTimer - dt);
-    if (this.zeusBoltTimer > 0) this.zeusBoltTimer = Math.max(0, this.zeusBoltTimer - dt);
-    if (this.infernoPillarTimer > 0) this.infernoPillarTimer = Math.max(0, this.infernoPillarTimer - dt);
-    if (this.blackholeTimer > 0) this.blackholeTimer = Math.max(0, this.blackholeTimer - dt);
+    for (const d of [this.leftDestruct, this.rightDestruct]) {
+      if (d.shatteredGlassTimer > 0) d.shatteredGlassTimer = Math.max(0, d.shatteredGlassTimer - dt);
+      if (d.craterTimer > 0) d.craterTimer = Math.max(0, d.craterTimer - dt);
+      if (d.zeusBoltTimer > 0) d.zeusBoltTimer = Math.max(0, d.zeusBoltTimer - dt);
+      if (d.infernoPillarTimer > 0) d.infernoPillarTimer = Math.max(0, d.infernoPillarTimer - dt);
+      if (d.blackholeTimer > 0) d.blackholeTimer = Math.max(0, d.blackholeTimer - dt);
+    }
 
     if (this.lightningAlpha > 0 && theme !== 'harbor_storm') {
       this.lightningAlpha = Math.max(0, this.lightningAlpha - dt * 2.2);

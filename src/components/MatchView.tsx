@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { SoundEngine } from '../audio/soundEngine';
-import { HOOP_X, HOOP_Y } from '../engine/constants';
+import { HOOP_Y, LEFT_HOOP_X, RIGHT_HOOP_X } from '../engine/constants';
 import { MatchEngine, type MatchConfig } from '../engine/matchEngine';
 import { SKILL_META, TACTIC_META } from '../game/data/formations';
 import type {
@@ -82,9 +82,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
       sound.handleEvents(events);
       sound.setOverdriveMode(engine.overdriveTimer > 0);
 
-      const distHoop = Math.hypot(engine.ball.x - HOOP_X, engine.ball.y - HOOP_Y);
+      const distHoop = Math.min(
+        Math.hypot(engine.ball.x - LEFT_HOOP_X, engine.ball.y - HOOP_Y),
+        Math.hypot(engine.ball.x - RIGHT_HOOP_X, engine.ball.y - HOOP_Y),
+      );
       const danger =
-        Math.max(0, 1 - distHoop / 230) +
+        Math.max(0, 1 - distHoop / 250) +
         (engine.overdriveTimer > 0 ? 0.35 : 0) +
         (engine.shotClock <= 3 ? 0.25 : 0);
       sound.updateCrowdExcitement(danger);
@@ -275,7 +278,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 {hud.homeScore}-{hud.awayScore}
               </span>
               <span className="mobile-clock">
-                {formatClock(hud.clockSec, hud.isOvertime)} ・ {hud.shotClock}s
+                {formatClock(hud.clockSec, hud.isOvertime)} ・{' '}
+                <em style={{ fontStyle: 'normal', color: hud.shotClock <= 3 ? '#ff4d2e' : '#facc15' }}>
+                  {hud.shotClock}s
+                </em>{' '}
+                ・ 搶{hud.targetScore}
               </span>
             </div>
             <div className="mobile-team-pill away">
@@ -286,113 +293,112 @@ export const MatchView: React.FC<MatchViewProps> = ({
               <span className="sb-swatch" style={{ background: hud.awayColor }} />
             </div>
           </div>
-          <div className="mobile-tools-row">
-            <span className="mobile-stadium-tag">搶 {hud.targetScore} 分 ・ {hud.weatherLabel}</span>
-            <div className="mobile-tool-btns">
-              <button
-                className={`px-btn px-btn-mini ${megaHead ? 'active' : ''}`}
-                onClick={handleToggleMegaHead}
-                title="切換 NBA JAM 超誇張大頭模式"
-              >
-                {megaHead ? '🤪巨頭' : '大頭'}
-              </button>
-              <button className="px-btn px-btn-mini" onClick={handleCycleSpeed}>
-                ⏩{hud.speedMultiplier}x
-              </button>
-              <button
-                className={`px-btn px-btn-mini ${hud.autoClutch ? 'active' : ''}`}
-                onClick={handleToggleAutoClutch}
-              >
-                {hud.autoClutch ? '自動' : '手動'}
-              </button>
-              <button className="px-btn px-btn-mini" onClick={handleToggleBgm}>
-                {bgmOn ? '🎵' : '✖🎵'}
-              </button>
-              <button className="px-btn px-btn-mini" onClick={handleToggleMute}>
-                {muted ? '🔇' : '🔊'}
-              </button>
-            </div>
+          <div className="mobile-tool-btns">
+            <button
+              className={`px-btn px-btn-mini ${megaHead ? 'active' : ''}`}
+              onClick={handleToggleMegaHead}
+              title="切換 NBA JAM 超誇張大頭模式"
+            >
+              {megaHead ? '🤪巨頭' : '大頭'}
+            </button>
+            <button className="px-btn px-btn-mini" onClick={handleCycleSpeed}>
+              ⏩{hud.speedMultiplier}x
+            </button>
+            <button
+              className={`px-btn px-btn-mini ${hud.autoClutch ? 'active' : ''}`}
+              onClick={handleToggleAutoClutch}
+            >
+              {hud.autoClutch ? '⚡自動' : '⚡手動'}
+            </button>
+            <button
+              className={`px-btn px-btn-mini ${bgmOn ? 'active' : ''}`}
+              onClick={handleToggleBgm}
+            >
+              {bgmOn ? '♫開' : '♫關'}
+            </button>
+            <button className="px-btn px-btn-mini" onClick={handleToggleMute}>
+              {muted ? '🔇靜音' : '🔊音效'}
+            </button>
           </div>
         </div>
       )}
 
-      {/* Main Broadcast Half-Court Stage */}
+      {/* Desktop / Landscape Dedicated Top Scoreboard Bar (Zero overlap, 100% unobstructed court & crowd!) */}
+      {!isMobilePortrait && hud && (
+        <div className="desktop-match-topbar px-panel">
+          <div className="desktop-topbar-meta">
+            <span>🏀 {hud.courtName}</span>
+            <span className="desktop-topbar-sub">全場雙框・搶 {hud.targetScore} 分</span>
+          </div>
+
+          <div className="scorebug desktop-scorebug-inline">
+            <div className="sb-team">
+              <span className="sb-swatch" style={{ background: hud.homeColor }} />
+              <span>
+                {hud.offenseTeam === 'home' ? '🏀 ' : ''}
+                {hud.homeName}
+              </span>
+            </div>
+            <div className="sb-score">
+              {hud.homeScore} - {hud.awayScore}
+            </div>
+            <div className="sb-team">
+              <span>
+                {hud.awayName}
+                {hud.offenseTeam === 'away' ? ' 🏀' : ''}
+              </span>
+              <span className="sb-swatch" style={{ background: hud.awayColor }} />
+            </div>
+            <div className="sb-clock">
+              {formatClock(hud.clockSec, hud.isOvertime)}
+              <span style={{ color: hud.shotClock <= 3 ? '#ff4d2e' : '#facc15', marginLeft: 6 }}>
+                {hud.shotClock}s
+              </span>
+            </div>
+          </div>
+
+          <div className="desktop-topbar-controls">
+            <button
+              className={`px-btn px-btn-mini ${megaHead ? 'active' : ''}`}
+              onClick={handleToggleMegaHead}
+              title="切換 NBA JAM 超誇張巨頭模式"
+            >
+              {megaHead ? '🤪 巨頭 MAX' : '大頭標準'}
+            </button>
+            <button className="px-btn px-btn-mini" onClick={handleCycleSpeed}>
+              ⏩ {hud.speedMultiplier}x
+            </button>
+            <button
+              className={`px-btn px-btn-mini ${hud.autoClutch ? 'active' : ''}`}
+              onClick={handleToggleAutoClutch}
+            >
+              {hud.autoClutch ? '自動指揮' : '手動子彈時間'}
+            </button>
+            <button
+              className={`px-btn px-btn-mini ${bgmOn ? 'active' : ''}`}
+              onClick={handleToggleBgm}
+            >
+              {bgmOn ? '♫ BGM' : '♫ 關'}
+            </button>
+            <button className="px-btn px-btn-mini" onClick={handleToggleMute}>
+              {muted ? '🔇' : '🔊'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Broadcast NBA Jam Full-Court Side-Scrolling Stage */}
       <div className={`broadcast-stage ${isMobilePortrait ? 'portrait-stage bball-portrait-stage' : 'bball-desktop-stage'}`}>
         <canvas
           ref={canvasRef}
-          width={isMobilePortrait ? 540 : 800}
-          height={isMobilePortrait ? 460 : 540}
+          width={isMobilePortrait ? 560 : 960}
+          height={isMobilePortrait ? 400 : 540}
           className="match-canvas"
           onClick={handleCanvasClick}
         />
 
-        {/* Desktop / Landscape Floating HUD */}
-        {!isMobilePortrait && hud && (
-          <>
-            <div className="stage-top-left-meta">
-              🏀 {hud.courtName} ・ 搶 {hud.targetScore} 分制
-            </div>
-
-            <div className="scorebug">
-              <div className="sb-team">
-                <span className="sb-swatch" style={{ background: hud.homeColor }} />
-                <span>
-                  {hud.offenseTeam === 'home' ? '🏀 ' : ''}
-                  {hud.homeName}
-                </span>
-              </div>
-              <div className="sb-score">
-                {hud.homeScore} - {hud.awayScore}
-              </div>
-              <div className="sb-team">
-                <span>
-                  {hud.awayName}
-                  {hud.offenseTeam === 'away' ? ' 🏀' : ''}
-                </span>
-                <span className="sb-swatch" style={{ background: hud.awayColor }} />
-              </div>
-              <div className="sb-clock">
-                {formatClock(hud.clockSec, hud.isOvertime)}
-                <span style={{ color: hud.shotClock <= 3 ? '#ff4d2e' : '#facc15', marginLeft: 6 }}>
-                  {hud.shotClock}s
-                </span>
-              </div>
-            </div>
-
-            <div className="stage-top-controls">
-              <button
-                className={`px-btn px-btn-mini ${megaHead ? 'active' : ''}`}
-                onClick={handleToggleMegaHead}
-                title="切換 NBA JAM 超誇張巨頭模式"
-              >
-                {megaHead ? '🤪 巨頭 MAX' : '大頭標準'}
-              </button>
-              <button className="px-btn px-btn-mini" onClick={handleCycleSpeed}>
-                ⏩ {hud.speedMultiplier}x
-              </button>
-              <button
-                className={`px-btn px-btn-mini ${hud.autoClutch ? 'active' : ''}`}
-                onClick={handleToggleAutoClutch}
-              >
-                {hud.autoClutch ? '自動指揮' : '手動子彈時間'}
-              </button>
-              <button className="px-btn px-btn-mini" onClick={handleToggleBgm}>
-                {bgmOn ? '🎵 BGM' : '🎵 關'}
-              </button>
-              <button className="px-btn px-btn-mini" onClick={handleToggleMute}>
-                {muted ? '🔇' : '🔊'}
-              </button>
-            </div>
-
-            {latestComment && hud.phase !== 'fulltime' && (
-              <div className={`commentary-ticker tone-${latestComment.tone}`}>
-                [{latestComment.clockLabel}] {latestComment.text}
-              </div>
-            )}
-
-            {renderClutchPanel(false)}
-          </>
-        )}
+        {/* Desktop Clutch Overlay (bottom of stage) */}
+        {!isMobilePortrait && renderClutchPanel(false)}
 
         {/* Fulltime Summary Overlay */}
         {hud?.phase === 'fulltime' && (
@@ -450,9 +456,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
         )}
       </div>
 
-      {/* Mobile Portrait Live Commentary Bar */}
-      {isMobilePortrait && latestComment && hud?.phase !== 'fulltime' && (
-        <div className={`mobile-commentary-bar tone-${latestComment.tone}`}>
+      {/* Live Commentary Strip (Cleanly Outside Canvas on Both Desktop & Mobile!) */}
+      {latestComment && hud?.phase !== 'fulltime' && (
+        <div
+          className={`${isMobilePortrait ? 'mobile-commentary-bar' : 'desktop-commentary-bar'} tone-${latestComment.tone}`}
+        >
           [{latestComment.clockLabel}] {latestComment.text}
         </div>
       )}
