@@ -135,6 +135,7 @@ function drawBigHead(
   const [canvas, ctx] = makeCanvas(HEAD_W, HEAD_H);
   const gene = player.appearance;
   const trait = resolveFaceTrait(player);
+  const isFemale = gene.gender === 'female';
 
   const outline = '#090d16';
   const skinHi = shadeHex(gene.skin, 1.16);
@@ -145,25 +146,43 @@ function drawBigHead(
   const hairMid = gene.hair;
   const hairSh = shadeHex(gene.hair, 0.68);
 
-  // Back hair layer (afro / dreads / ponytail spilling behind head)
+  // Back hair layer (afro / dreads / ponytail / twin_buns / sleek_bob)
   if (gene.hairStyle === 'afro') {
     px(ctx, 4, 2, 24, 18, outline);
     px(ctx, 2, 5, 28, 12, outline);
     px(ctx, 5, 3, 22, 16, hairMid);
     px(ctx, 3, 6, 26, 10, hairMid);
-    // Chunky funky afro lighting & curl clusters!
     px(ctx, 7, 4, 10, 4, hairHi);
     px(ctx, 5, 7, 5, 3, hairHi);
     px(ctx, 19, 12, 7, 4, hairSh);
     px(ctx, 4, 13, 5, 3, hairSh);
   } else if (gene.hairStyle === 'ponytail') {
-    // Sweeping anime ponytail flying to the left!
-    px(ctx, 1, 9, 8, 13, outline);
-    px(ctx, 2, 10, 6, 11, hairMid);
-    px(ctx, 2, 11, 3, 6, hairHi);
-    px(ctx, 5, 16, 3, 5, hairSh);
-    // Hair tie accent
-    px(ctx, 6, 10, 3, 3, gene.accent);
+    // Lush sweeping high streetball ponytail flying dynamically behind head!
+    px(ctx, 0, 5, 10, 17, outline);
+    px(ctx, 1, 6, 8, 15, hairMid);
+    px(ctx, 2, 7, 4, 9, hairHi);
+    px(ctx, 4, 15, 4, 6, hairSh);
+    // Bright scrunchy ribbon tie!
+    px(ctx, 5, 6, 4, 4, outline);
+    px(ctx, 6, 7, 3, 2, gene.accent);
+  } else if (gene.hairStyle === 'twin_buns') {
+    // Iconic cyber/streetball double space-buns with fluttering ribbons!
+    px(ctx, 2, 1, 9, 9, outline);
+    px(ctx, 3, 2, 7, 7, hairMid);
+    px(ctx, 4, 3, 3, 3, hairHi);
+    px(ctx, 21, 1, 9, 9, outline);
+    px(ctx, 22, 2, 7, 7, hairMid);
+    px(ctx, 23, 3, 3, 3, hairHi);
+    // Ribbon bands around both buns!
+    px(ctx, 4, 8, 5, 2, gene.accent);
+    px(ctx, 23, 8, 5, 2, gene.accent);
+    px(ctx, 1, 9, 3, 6, gene.accent); // fluttering ribbon tail!
+  } else if (gene.hairStyle === 'sleek_bob') {
+    // Stylish layered street-anime bob silhouette framing cheeks!
+    px(ctx, 4, 7, 24, 17, outline);
+    px(ctx, 5, 8, 22, 15, hairMid);
+    px(ctx, 6, 9, 5, 10, hairHi);
+    px(ctx, 21, 13, 5, 9, hairSh);
   } else if (gene.hairStyle === 'dreads') {
     px(ctx, 3, 8, 6, 17, outline);
     px(ctx, 23, 8, 6, 15, outline);
@@ -258,6 +277,17 @@ function drawBigHead(
     px(ctx, 20, 14, 3, 4, '#090d16');
     px(ctx, 21, 15, 2, 2, isHype ? '#ff4d2e' : eyeGlow);
     px(ctx, 20, 14, 1, 1, '#ffffff');
+
+    // Stylish anime eyelashes & subtle rosy cheek glow for female stars!
+    if (isFemale) {
+      px(ctx, 9, 13, 2, 1, '#090d16');
+      px(ctx, 9, 14, 1, 1, '#090d16');
+      px(ctx, 23, 13, 2, 1, '#090d16');
+      px(ctx, 23, 14, 1, 1, '#090d16');
+      // Soft rose cheek highlight
+      px(ctx, 9, 18, 3, 1, 'rgba(244, 114, 182, 0.55)');
+      px(ctx, 21, 18, 3, 1, 'rgba(244, 114, 182, 0.55)');
+    }
 
     // Dynamic Mouth Expression!
     if (isHype) {
@@ -409,8 +439,30 @@ function drawBigHead(
       px(ctx, 6, 4, 20, 7, outline);
       px(ctx, 7, 5, 18, 6, hairMid);
       px(ctx, 10, 5, 8, 2, hairHi);
-      px(ctx, 7, 9, 3, 4, hairMid);
-      px(ctx, 21, 9, 3, 3, hairMid);
+      px(ctx, 7, 9, 3, 6, hairMid);
+      px(ctx, 21, 9, 3, 4, hairMid);
+      break;
+
+    case 'twin_buns':
+      px(ctx, 6, 4, 20, 7, outline);
+      px(ctx, 7, 5, 18, 6, hairMid);
+      px(ctx, 9, 5, 10, 2, hairHi);
+      // Cute jagged anime bangs + cheek locks
+      px(ctx, 7, 9, 3, 5, hairMid);
+      px(ctx, 14, 9, 3, 3, hairSh);
+      px(ctx, 21, 9, 3, 5, hairMid);
+      break;
+
+    case 'sleek_bob':
+      px(ctx, 5, 3, 22, 8, outline);
+      px(ctx, 6, 4, 20, 7, hairMid);
+      px(ctx, 9, 4, 11, 3, hairHi);
+      // Asymmetric swept bangs + glowing hairpin!
+      px(ctx, 6, 9, 3, 10, hairMid);
+      px(ctx, 22, 9, 3, 9, hairMid);
+      px(ctx, 9, 8, 5, 3, hairSh);
+      px(ctx, 19, 8, 4, 2, gene.accent); // glowing neon hairpin!
+      px(ctx, 20, 8, 2, 1, '#ffffff');
       break;
 
     case 'spiky':

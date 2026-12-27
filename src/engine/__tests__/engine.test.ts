@@ -89,7 +89,6 @@ describe('3v3 MatchEngine Headless Stress & Telemetry', () => {
       let ticks = 0;
       while (engine.phase !== 'fulltime' && ticks < 14000) {
         engine.update(1 / 60);
-        if (engine.phase === 'replay') engine.skipReplay();
         if (engine.homeHype >= 100 && engine.phase === 'playing') engine.triggerOverdrive();
         ticks++;
       }
@@ -129,5 +128,15 @@ describe('3v3 MatchEngine Headless Stress & Telemetry', () => {
     engine.homeHype = 100;
     expect(engine.triggerOverdrive()).toBe(true);
     expect(engine.overdriveTimer).toBe(16); // zone_capacitor extends to 16s!
+  });
+
+  it('includes co-ed female & male stars with English names + nicknames across clubs', () => {
+    const allStarters = STARTER_CLUBS.flatMap((c) => [...c.starters, ...c.bench]);
+    const femaleCount = allStarters.filter((p) => p.appearance.gender === 'female').length;
+    expect(femaleCount).toBeGreaterThanOrEqual(5);
+    for (const p of allStarters) {
+      expect(p.name).toMatch(/^[A-Z]+$/);
+      expect(p.nickname.length).toBeGreaterThanOrEqual(2);
+    }
   });
 });

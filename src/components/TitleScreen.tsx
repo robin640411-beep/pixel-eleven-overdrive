@@ -19,7 +19,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     <div className="screen-shell title-screen">
       <div className="title-hero">
         <div className="title-badge-row">
-          <span className="px-tag tag-gold">HD-2D NEO-PIXEL 3v3 STREETBALL MANAGER</span>
+          <span className="px-tag tag-gold">3v3 街頭淘汰盃・全 4 場制霸（每場搶 21 分）</span>
           {championshipsWon > 0 && (
             <span className="px-tag tag-emerald">🏆 制霸冠軍：{championshipsWon} 次</span>
           )}
@@ -65,8 +65,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <div className="club-ace-box">
                 <PortraitCanvas player={ace} kit={club.kit} size={60} />
                 <div className="club-ace-meta">
-                  <div className="ace-label">當家王牌・{ace.nickname}</div>
-                  <div className="ace-name">{ace.name}</div>
+                  <div className="ace-label">當家王牌 #{ace.appearance.number}</div>
+                  <div className="ace-name">
+                    {ace.name} &ldquo;{ace.nickname}&rdquo;
+                  </div>
                   <span
                     className="skill-pill"
                     style={{ borderColor: aceSkill.color, color: aceSkill.accent }}

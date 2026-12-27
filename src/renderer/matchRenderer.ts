@@ -16,7 +16,7 @@ import {
 } from '../engine/constants';
 import { isPlayerOnFire } from '../engine/ai';
 import type { EngineVisualEvent, MatchEngine } from '../engine/matchEngine';
-import type { CourtPlayerState, CourtTheme, ReplayFrame, TeamKit } from '../game/types';
+import type { CourtPlayerState, CourtTheme, TeamKit } from '../game/types';
 import { CourtCamera } from './camera';
 import { sharedSpriteBank } from './spriteBaker';
 import { VfxSystem } from './vfx';
@@ -316,21 +316,13 @@ export class MatchRenderer {
     const H = ctx.canvas.height;
     const isPortraitCanvas = W < 620;
 
-    const replayFrame: ReplayFrame | null =
-      engine.phase === 'replay' && engine.replayPlaybackFrames.length > 0
-        ? engine.replayPlaybackFrames[
-            Math.min(engine.replayPlaybackFrames.length - 1, Math.floor(engine.replayCursor))
-          ]
-        : null;
+    const focusX = engine.ball.x;
+    const focusY = engine.ball.y;
 
-    const focusX = replayFrame ? replayFrame.ballX : engine.ball.x;
-    const focusY = replayFrame ? replayFrame.ballY : engine.ball.y;
-
-    // Fit entire gorgeous half-court crisply, zooming in on dunks, replays & buzzer-beaters!
+    // Fit entire gorgeous half-court crisply, zooming in on dunks & buzzer-beaters!
     const baseFit = Math.min(W / (COURT_W + 30), H / (COURT_H + 40));
     let zoomMult = isPortraitCanvas ? 1.04 : 1.06;
-    if (replayFrame) zoomMult = 1.32;
-    else if (engine.phase === 'score_celebration') zoomMult = 1.24;
+    if (engine.phase === 'score_celebration') zoomMult = 1.22;
     else if (engine.cutIn?.active) zoomMult = 1.24;
     else if (engine.ball.isBuzzerShot && engine.ball.flightMode === 'shot') zoomMult = 1.22;
     else if (engine.players.some((p) => p.action === 'dunk_flight')) zoomMult = 1.22;
@@ -357,19 +349,15 @@ export class MatchRenderer {
     this.drawFloorOverlays(ctx, engine);
 
     // 4. Hoop Stanchion & Glass Backboard (behind players in paint)
-    const rimFlex = replayFrame ? replayFrame.rimFlex : engine.hoop.rimFlex;
-    const netSwing = replayFrame ? replayFrame.netSwing : engine.hoop.netSwing;
-    const boardShake = replayFrame ? 0 : engine.hoop.boardShake;
+    const rimFlex = engine.hoop.rimFlex;
+    const netSwing = engine.hoop.netSwing;
+    const boardShake = engine.hoop.boardShake;
     const redBuzzerLight =
       engine.shotClock <= 2.5 || engine.clockSec <= 3 || engine.ball.isBuzzerShot;
     this.drawBackboard(ctx, Math.ceil(engine.shotClock), redBuzzerLight, boardShake);
 
     // 5. Entities sorted by Y + Rim/Net layered cleanly with elevated ball/dunkers
-    if (replayFrame) {
-      this.drawReplayEntities(ctx, engine, replayFrame, rimFlex, netSwing);
-    } else {
-      this.drawLiveEntities(ctx, engine, rimFlex, netSwing);
-    }
+    this.drawLiveEntities(ctx, engine, rimFlex, netSwing);
 
     // 6. World VFX Particles, Shockwaves & Arcade Callouts
     this.drawVfxWorld(ctx);
@@ -604,68 +592,6 @@ export class MatchRenderer {
           engine.ball.activeSkill,
           engine.ball.isOnFireBall,
           engine.ball.trail,
-        ),
-    });
-
-    items.sort((a, b) => a.y - b.y);
-    for (const item of items) item.draw();
-  }
-
-  private drawReplayEntities(
-    ctx: CanvasRenderingContext2D,
-    engine: MatchEngine,
-    frame: ReplayFrame,
-    rimFlex: number,
-    netSwing: number,
-  ): void {
-    type DrawItem = { y: number; draw: () => void };
-    const items: DrawItem[] = [
-      {
-        y: HOOP_Y - 2,
-        draw: () => this.drawRimAndNet(ctx, rimFlex, netSwing, frame.isOnFireBall),
-      },
-    ];
-
-    for (const snap of frame.players) {
-      const ref = engine.players.find((p) => p.data.id === snap.id);
-      if (!ref) continue;
-      items.push({
-        y: snap.y,
-        draw: () => {
-          const kit = snap.team === 'home' ? this.homeKit : this.awayKit;
-          const sprites = sharedSpriteBank.getPlayerSprites(ref.data, kit);
-          const pose = sharedSpriteBank.resolvePose(snap.action, snap.animTime);
-          const mood = sharedSpriteBank.resolveMood(snap.action, snap.onFire);
-          this.drawCharacterAt(
-            ctx,
-            sprites,
-            pose,
-            mood,
-            snap.x,
-            snap.y,
-            snap.z,
-            snap.facingX,
-            ref.data.appearance.heightScale,
-            snap.animTime,
-            snap.onFire ? '#ff4d2e' : snap.subBuff ? '#facc15' : null,
-            snap.team,
-          );
-        },
-      });
-    }
-
-    items.push({
-      y: frame.ballY + 4,
-      draw: () =>
-        this.drawBall(
-          ctx,
-          frame.ballX,
-          frame.ballY,
-          frame.ballZ,
-          frame.ballRot,
-          frame.activeSkill,
-          frame.isOnFireBall,
-          [],
         ),
     });
 
@@ -1107,7 +1033,7 @@ export class MatchRenderer {
 
       ctx.font = `bold ${Math.max(11, Math.round(13 * uiScale))}px "Noto Sans TC", sans-serif`;
       ctx.fillStyle = ci.color;
-      ctx.fillText(`${ci.player.name}  //  ${ci.player.nickname}`, textX, 38 * uiScale);
+      ctx.fillText(`#${ci.player.appearance.number} ${ci.player.name} "${ci.player.nickname}"`, textX, 38 * uiScale);
       ctx.restore();
     }
 
@@ -1149,10 +1075,10 @@ export class MatchRenderer {
       ctx.fillStyle = sb.isOnFire ? '#ff5a36' : '#facc15';
       ctx.fillText(headline, 0, -4);
 
-      ctx.font = '900 19px "Noto Sans TC", sans-serif';
+      ctx.font = '900 18px "Noto Sans TC", sans-serif';
       ctx.fillStyle = '#ffffff';
       ctx.fillText(
-        `${sb.scorerName} (+${sb.pointsAdded})${sb.skillUsed ? ` 【${sb.skillUsed}】` : ''}`,
+        `${sb.scorerName} "${sb.scorerNickname}" (+${sb.pointsAdded})${sb.skillUsed ? ` 【${sb.skillUsed}】` : ''}`,
         0,
         28,
       );
@@ -1160,44 +1086,8 @@ export class MatchRenderer {
       if (sb.isOnFire) {
         ctx.font = 'bold 12px "Press Start 2P", monospace';
         ctx.fillStyle = '#fb923c';
-        ctx.fillText('🔥 HE IS ON FIRE!! 🔥', 0, 48);
+        ctx.fillText('🔥 ON FIRE!! 🔥', 0, 48);
       }
-      ctx.restore();
-    }
-
-    // 4. Instant Replay Overlay
-    if (engine.phase === 'replay') {
-      ctx.save();
-      const barH = Math.round(20 * uiScale);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
-      ctx.fillRect(0, 0, W, barH);
-      ctx.fillRect(0, H - barH, W, barH);
-
-      const bx = 12;
-      const by = barH + 8;
-      const bw = Math.round(186 * uiScale);
-      const bh = Math.round(28 * uiScale);
-      ctx.fillStyle = 'rgba(9, 13, 22, 0.88)';
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(bx, by, bw, bh);
-
-      if (Math.floor(this.time * 4) % 2 === 0) {
-        ctx.fillStyle = '#ef4444';
-        ctx.beginPath();
-        ctx.arc(bx + 14 * uiScale, by + bh / 2, 5 * uiScale, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold ${Math.max(9, Math.round(11 * uiScale))}px "Press Start 2P", monospace`;
-      ctx.textAlign = 'left';
-      ctx.fillText('REPLAY 0.48x', bx + 26 * uiScale, by + bh * 0.64);
-
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.font = `bold ${Math.max(10, Math.round(11 * uiScale))}px "Noto Sans TC", sans-serif`;
-      ctx.textAlign = 'right';
-      ctx.fillText('點擊畫面跳過重播', W - 12, H - Math.round(5 * uiScale));
       ctx.restore();
     }
   }

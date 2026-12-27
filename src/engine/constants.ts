@@ -26,8 +26,6 @@ export const MATCH_CLOCK_SEC = 150; // 2:30 intense streetball countdown!
 export const TARGET_SCORE = 21;
 export const SHOT_CLOCK_SEC = 12;
 
-export const REPLAY_BUFFER_FRAMES = 220; // ~3.6 seconds at 60Hz
-
 export function isBehindThreePointArc(x: number, y: number): boolean {
   if (y < 115 && (x <= 76 || x >= COURT_W - 76)) return true;
   return Math.hypot(x - HOOP_X, y - HOOP_Y) >= ARC_RADIUS - 4;

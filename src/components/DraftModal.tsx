@@ -83,8 +83,12 @@ export const DraftModal: React.FC<DraftModalProps> = ({ run, onCompleteDraft }) 
                   <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                     <PortraitCanvas player={p} kit={run.kit} size={66} />
                     <div>
-                      <div style={{ fontSize: 20, fontWeight: 900 }}>{p.name}</div>
-                      <div style={{ fontSize: 12, color: '#94a3b8' }}>{p.nickname}</div>
+                      <div style={{ fontSize: 19, fontWeight: 900 }}>
+                        {p.name} &ldquo;{p.nickname}&rdquo;
+                      </div>
+                      <div style={{ fontSize: 12, color: '#94a3b8' }}>
+                        #{p.appearance.number}・{p.appearance.gender === 'female' ? '♀ 女子傳奇' : '♂ 男子傳奇'}
+                      </div>
                       <span
                         className="skill-pill"
                         style={{ borderColor: sk.color, color: sk.accent, marginTop: 4 }}

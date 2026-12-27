@@ -23,6 +23,8 @@ export type HairStyle =
   | 'headband'
   | 'mohawk'
   | 'ponytail'
+  | 'twin_buns'
+  | 'sleek_bob'
   | 'afro'
   | 'visor'
   | 'dreads'
@@ -70,7 +72,8 @@ export interface AppearanceGene {
   accent: string; // headband/sleeve/visor color
   shoes: string;
   number: number;
-  heightScale: number; // 0.94 (PG) .. 1.14 (BIG)
+  heightScale: number; // 0.94 (PG) .. 1.16 (BIG)
+  gender?: 'male' | 'female';
   build?: BodyBuild;
   faceTrait?: FaceTrait;
 }
@@ -324,37 +327,11 @@ export interface CommentaryLine {
   tone: 'normal' | 'hype' | 'score' | 'defense' | 'fire';
 }
 
-export interface ReplayPlayerSnap {
-  id: string;
-  team: TeamSide;
-  x: number;
-  y: number;
-  z: number;
-  facingX: number;
-  action: PlayerAction;
-  animTime: number;
-  onFire: boolean;
-  subBuff: boolean;
-}
-
-export interface ReplayFrame {
-  ballX: number;
-  ballY: number;
-  ballZ: number;
-  ballRot: number;
-  activeSkill: SkillId | null;
-  isOnFireBall: boolean;
-  rimFlex: number;
-  netSwing: number;
-  players: ReplayPlayerSnap[];
-}
-
 export type MatchPhase =
   | 'tipoff'
   | 'playing'
   | 'check_ball'
   | 'score_celebration'
-  | 'replay'
   | 'overtime_intro'
   | 'fulltime';
 
@@ -412,7 +389,6 @@ export interface MatchHudState {
   subsUsed: number;
   maxSubs: number;
   stats: MatchStats;
-  isReplaying: boolean;
   courtName: string;
   weatherLabel: string;
   mvpName: string;

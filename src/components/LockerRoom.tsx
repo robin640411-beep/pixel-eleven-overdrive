@@ -119,9 +119,9 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
             <div className="opp-ace-row">
               <PortraitCanvas player={oppAce} kit={opp.kit} size={56} />
               <div>
-                <div className="ace-label">對手警戒王牌</div>
+                <div className="ace-label">對手警戒王牌 #{oppAce.appearance.number}</div>
                 <div className="ace-name">
-                  {oppAce.name} <small>({oppAce.nickname})</small>
+                  {oppAce.name} <small>&ldquo;{oppAce.nickname}&rdquo;</small>
                 </div>
                 <span
                   className="skill-pill"
@@ -286,9 +286,11 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
               <span className="arch-badge" style={{ background: inspectedArch.color }}>
                 {inspected.role}・{inspectedArch.name}
               </span>
-              <h3 className="inspector-name">{inspected.name}</h3>
+              <h3 className="inspector-name">
+                {inspected.name} &ldquo;{inspected.nickname}&rdquo;
+              </h3>
               <div className="inspector-nick">
-                #{inspected.appearance.number}・{inspected.nickname}
+                #{inspected.appearance.number}・{inspected.appearance.gender === 'female' ? '♀ 女將' : '♂ 男將'}
               </div>
               <div className="inspector-ovr">OVR {getPlayerOverall(inspected)}</div>
             </div>

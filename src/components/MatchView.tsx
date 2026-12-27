@@ -116,8 +116,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
       else if (key === '4') engine.setTactic('lockdown_d');
       else if (key === ' ') {
         e.preventDefault();
-        if (engine.phase === 'replay') engine.skipReplay();
-        else engine.triggerOverdrive();
+        engine.triggerOverdrive();
       } else if (engine.clutchPrompt) {
         if (key === 'q' && engine.clutchPrompt.options[0]) {
           engine.resolveClutchOption(engine.clutchPrompt.options[0].id);
@@ -209,10 +208,6 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
   const handleCanvasClick = () => {
     unlockAudio();
-    if (engineRef.current?.phase === 'replay') {
-      engineRef.current.skipReplay();
-      setHud(engineRef.current.getHudState());
-    }
   };
 
   const latestComment = hud?.commentary[0];

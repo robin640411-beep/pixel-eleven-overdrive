@@ -14,7 +14,6 @@ import type {
   MatchStats,
   PlayerData,
   RelicId,
-  ReplayFrame,
   ScoreBannerState,
   SkillId,
   TacticStyle,
@@ -31,7 +30,6 @@ import {
   HOOP_Y,
   isBehindThreePointArc,
   MATCH_CLOCK_SEC,
-  REPLAY_BUFFER_FRAMES,
   RIM_Z,
   SHOT_CLOCK_SEC,
   SIM_DT,
@@ -117,11 +115,6 @@ export class MatchEngine {
   private cutInCooldown = 0;
   private nextClutchId = 1;
 
-  // Replay
-  private replayRing: ReplayFrame[] = [];
-  replayPlaybackFrames: ReplayFrame[] = [];
-  replayCursor = 0;
-  private shouldReplayCurrentScore = false;
   private nextCheckBallTeam: TeamSide = 'away';
   phaseTimer = 0.85;
 
@@ -453,12 +446,6 @@ export class MatchEngine {
     }
   }
 
-  skipReplay(): void {
-    if (this.phase === 'replay') {
-      this.finishPostScoreTransition();
-    }
-  }
-
   // ============================================================
   // Fixed-Timestep Main Loop
   // ============================================================
@@ -489,14 +476,6 @@ export class MatchEngine {
         this.stepAccumulated(clampedDt * 0.14);
         return;
       }
-    }
-
-    if (this.phase === 'replay') {
-      this.replayCursor += clampedDt * 60 * 0.48;
-      if (this.replayCursor >= this.replayPlaybackFrames.length - 1) {
-        this.finishPostScoreTransition();
-      }
-      return;
     }
 
     if (this.phase === 'fulltime') return;
@@ -553,13 +532,7 @@ export class MatchEngine {
       }
       this.phaseTimer -= dt;
       if (this.phaseTimer <= 0) {
-        if (this.shouldReplayCurrentScore && this.replayRing.length > 35) {
-          this.phase = 'replay';
-          this.replayPlaybackFrames = [...this.replayRing];
-          this.replayCursor = Math.max(0, this.replayPlaybackFrames.length - 145);
-        } else {
-          this.finishPostScoreTransition();
-        }
+        this.finishPostScoreTransition();
       }
       return;
     }
@@ -650,9 +623,6 @@ export class MatchEngine {
       this.handleBasketScored(shooter, this.ball.shotValue, playType, this.ball.activeSkill);
       return;
     }
-
-    // Record Replay Frame
-    this.recordReplayFrame();
 
     // Clutch Time Check
     this.clutchCooldown -= dt;
@@ -1090,22 +1060,10 @@ export class MatchEngine {
       this.events.push({ type: 'swish', x: HOOP_X, y: HOOP_Y, points, isOnFire });
     }
 
-    const wonByTarget = this.homeScore >= TARGET_SCORE || this.awayScore >= TARGET_SCORE;
-    const wonByOT = this.isOvertime;
-    const isGameWinner = wonByTarget || wonByOT || this.clockSec <= 0;
-
-    // Trigger Instant Slow-Mo Replay on DUNKS, ALLEY-OOPS, ON FIRE, SKILLS, BUZZERS & GAME WINNERS!
-    this.shouldReplayCurrentScore =
-      playType === 'DUNK' ||
-      playType === 'ALLEY-OOP' ||
-      playType === 'BUZZER' ||
-      skill !== null ||
-      isOnFire ||
-      isGameWinner;
-
     this.nextCheckBallTeam = scorer.team === 'home' ? 'away' : 'home';
     this.phase = 'score_celebration';
-    this.phaseTimer = this.shouldReplayCurrentScore ? 1.35 : 0.95;
+    this.phaseTimer =
+      playType === 'DUNK' || playType === 'ALLEY-OOP' || playType === 'BUZZER' ? 1.1 : 0.82;
     this.clutchPrompt = null;
     this.lastBuzzerTriggered = false;
     scorer.action = 'celebrate';
@@ -1119,8 +1077,8 @@ export class MatchEngine {
       playType,
       skillUsed: skillName,
       isOnFire,
-      timer: 1.85,
-      duration: 1.85,
+      timer: 1.35,
+      duration: 1.35,
     };
 
     const tag =
@@ -1134,15 +1092,12 @@ export class MatchEngine {
               ? '🎯 空心三分雨'
               : '🏀 精準刷網';
 
-    const line = `${tag}！${scorer.data.name} +${points}分${isOnFire ? ' 🔥 HE IS ON FIRE!!' : ''} (${this.homeScore}:${this.awayScore})`;
+    const line = `${tag}！${scorer.data.name} "${scorer.data.nickname}" +${points}分${isOnFire ? ' 🔥 ON FIRE!!' : ''} (${this.homeScore}:${this.awayScore})`;
     this.addCommentary(line, isOnFire ? 'fire' : 'score');
     this.highlights.push({ text: line, team: scorer.team });
   }
 
   private finishPostScoreTransition(): void {
-    this.replayPlaybackFrames = [];
-    this.replayRing = [];
-
     const wonByTarget = this.homeScore >= TARGET_SCORE || this.awayScore >= TARGET_SCORE;
     const wonByOT = this.isOvertime && this.homeScore !== this.awayScore;
     const wonByBuzzer = !this.isOvertime && this.clockSec <= 0 && this.homeScore !== this.awayScore;
@@ -1253,33 +1208,6 @@ export class MatchEngine {
     }
   }
 
-  private recordReplayFrame(): void {
-    const snap: ReplayFrame = {
-      ballX: this.ball.x,
-      ballY: this.ball.y,
-      ballZ: this.ball.z,
-      ballRot: this.ball.rotAngle,
-      activeSkill: this.ball.activeSkill,
-      isOnFireBall: this.ball.isOnFireBall,
-      rimFlex: this.hoop.rimFlex,
-      netSwing: this.hoop.netSwing,
-      players: this.players.map((p) => ({
-        id: p.data.id,
-        team: p.team,
-        x: p.x,
-        y: p.y,
-        z: p.z,
-        facingX: p.facingX,
-        action: p.action,
-        animTime: p.animTime,
-        onFire: isPlayerOnFire(p, this.homeRelics),
-        subBuff: p.subBuffTimer > 0,
-      })),
-    };
-    this.replayRing.push(snap);
-    if (this.replayRing.length > REPLAY_BUFFER_FRAMES) this.replayRing.shift();
-  }
-
   private triggerCutIn(
     player: PlayerData,
     team: TeamSide,
@@ -1353,7 +1281,7 @@ export class MatchEngine {
       awayScore: this.awayScore,
       wentOvertime: this.isOvertime,
       mvpPlayerId: mvp.data.id,
-      mvpName: mvp.data.name,
+      mvpName: `${mvp.data.name} "${mvp.data.nickname}"`,
       stats: { ...this.stats },
       highlights: this.highlights.slice(-8),
     };
@@ -1399,10 +1327,9 @@ export class MatchEngine {
       subsUsed: this.subsUsed,
       maxSubs: this.maxSubs,
       stats: { ...this.stats },
-      isReplaying: this.phase === 'replay',
       courtName: this.config.courtName,
       weatherLabel: this.config.weatherLabel,
-      mvpName: mvp.data.name,
+      mvpName: `${mvp.data.name} "${mvp.data.nickname}"`,
       winner: this.getWinner(),
     };
   }
