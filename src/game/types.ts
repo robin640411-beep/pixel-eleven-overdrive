@@ -26,7 +26,22 @@ export type HairStyle =
   | 'afro'
   | 'visor'
   | 'dreads'
-  | 'slick';
+  | 'slick'
+  | 'bald_shine'
+  | 'flame_crown';
+
+export type FaceTrait =
+  | 'none'
+  | 'bandaid'
+  | 'sunglasses'
+  | 'goatee'
+  | 'scar'
+  | 'goggles'
+  | 'earring'
+  | 'mouthguard'
+  | 'cheek_stripe';
+
+export type BodyBuild = 'lean' | 'athletic' | 'tank';
 
 export type JerseyPattern = 'solid' | 'stripes' | 'trim' | 'sash' | 'flame';
 
@@ -55,7 +70,9 @@ export interface AppearanceGene {
   accent: string; // headband/sleeve/visor color
   shoes: string;
   number: number;
-  heightScale: number; // 0.94 (PG) .. 1.12 (BIG)
+  heightScale: number; // 0.94 (PG) .. 1.14 (BIG)
+  build?: BodyBuild;
+  faceTrait?: FaceTrait;
 }
 
 export interface PlayerData {

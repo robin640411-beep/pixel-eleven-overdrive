@@ -37,11 +37,13 @@ export const MatchView: React.FC<MatchViewProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<MatchEngine | null>(null);
+  const rendererRef = useRef<MatchRenderer | null>(null);
   const soundRef = useRef<SoundEngine | null>(null);
 
   const [hud, setHud] = useState<MatchHudState | null>(null);
   const [muted, setMuted] = useState(false);
   const [bgmOn, setBgmOn] = useState(true);
+  const [megaHead, setMegaHead] = useState(true); // Default ON: Classic NBA Jam Big-Head Glory!
   const [selectedBenchIdx, setSelectedBenchIdx] = useState<number | null>(null);
   const [isMobilePortrait, setIsMobilePortrait] = useState<boolean>(() => detectMobilePortrait());
 
@@ -58,9 +60,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
   useEffect(() => {
     const engine = new MatchEngine(config);
     const renderer = new MatchRenderer(config.court, config.homeKit, config.awayKit);
+    renderer.megaHeadMode = true;
     const sound = new SoundEngine();
 
     engineRef.current = engine;
+    rendererRef.current = renderer;
     soundRef.current = sound;
     setHud(engine.getHudState());
 
@@ -184,6 +188,13 @@ export const MatchView: React.FC<MatchViewProps> = ({
     if (engineRef.current) setHud(engineRef.current.getHudState());
   };
 
+  const handleToggleMegaHead = () => {
+    unlockAudio();
+    const next = !megaHead;
+    setMegaHead(next);
+    if (rendererRef.current) rendererRef.current.megaHeadMode = next;
+  };
+
   const handleToggleMute = () => {
     unlockAudio();
     if (!soundRef.current) return;
@@ -283,6 +294,13 @@ export const MatchView: React.FC<MatchViewProps> = ({
           <div className="mobile-tools-row">
             <span className="mobile-stadium-tag">搶 {hud.targetScore} 分 ・ {hud.weatherLabel}</span>
             <div className="mobile-tool-btns">
+              <button
+                className={`px-btn px-btn-mini ${megaHead ? 'active' : ''}`}
+                onClick={handleToggleMegaHead}
+                title="切換 NBA JAM 超誇張大頭模式"
+              >
+                {megaHead ? '🤪巨頭' : '大頭'}
+              </button>
               <button className="px-btn px-btn-mini" onClick={handleCycleSpeed}>
                 ⏩{hud.speedMultiplier}x
               </button>
@@ -347,6 +365,13 @@ export const MatchView: React.FC<MatchViewProps> = ({
             </div>
 
             <div className="stage-top-controls">
+              <button
+                className={`px-btn px-btn-mini ${megaHead ? 'active' : ''}`}
+                onClick={handleToggleMegaHead}
+                title="切換 NBA JAM 超誇張巨頭模式"
+              >
+                {megaHead ? '🤪 巨頭 MAX' : '大頭標準'}
+              </button>
               <button className="px-btn px-btn-mini" onClick={handleCycleSpeed}>
                 ⏩ {hud.speedMultiplier}x
               </button>

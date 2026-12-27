@@ -90,6 +90,7 @@ export class MatchRenderer {
   private crowd: Spectator[] = [];
   private time = 0;
   private hypeFlashTimer = 0;
+  megaHeadMode = false; // default is already heroic NBA Jam big-head; true = hilarious MAX cheat-code giant head!
 
   constructor(
     private theme: CourtTheme,
@@ -634,15 +635,20 @@ export class MatchRenderer {
           const kit = snap.team === 'home' ? this.homeKit : this.awayKit;
           const sprites = sharedSpriteBank.getPlayerSprites(ref.data, kit);
           const pose = sharedSpriteBank.resolvePose(snap.action, snap.animTime);
-          this.drawSpriteAt(
+          const mood = sharedSpriteBank.resolveMood(snap.action, snap.onFire);
+          this.drawCharacterAt(
             ctx,
-            sprites.poses[pose],
+            sprites,
+            pose,
+            mood,
             snap.x,
             snap.y,
             snap.z,
             snap.facingX,
             ref.data.appearance.heightScale,
+            snap.animTime,
             snap.onFire ? '#ff4d2e' : snap.subBuff ? '#facc15' : null,
+            snap.team,
           );
         },
       });
@@ -677,125 +683,195 @@ export class MatchRenderer {
     const pose = sharedSpriteBank.resolvePose(p.action, p.animTime);
     const isCarrier = engine.ball.ownerId === p.data.id;
     const onFire = isPlayerOnFire(p, engine.homeRelics);
+    const mood = sharedSpriteBank.resolveMood(p.action, onFire);
     const blueHeat = !onFire && p.streak >= 2;
     const isOverdrive = p.team === 'home' && engine.overdriveTimer > 0;
 
     // 1. Afterimage ghosts (dunks / fire / zone!)
     for (const ghost of p.afterimages) {
       ctx.save();
-      ctx.globalAlpha = ghost.alpha * 0.55;
-      const gSprite = sprites.poses[sharedSpriteBank.resolvePose(ghost.action, p.animTime)];
-      this.drawSpriteAt(
+      ctx.globalAlpha = ghost.alpha * 0.48;
+      const gPose = sharedSpriteBank.resolvePose(ghost.action, p.animTime);
+      this.drawCharacterAt(
         ctx,
-        gSprite,
+        sprites,
+        gPose,
+        'hype',
         ghost.x,
         ghost.y,
         ghost.z,
         ghost.facingX,
         p.data.appearance.heightScale,
+        p.animTime,
         ghost.color,
+        p.team,
       );
       ctx.restore();
     }
 
-    // 2. Ground status ring (Carrier / ON FIRE flame / Screen Wall / Zone!)
-    if (isCarrier || onFire || blueHeat || p.action === 'screen_set' || isOverdrive) {
-      ctx.save();
-      const ringColor = onFire
-        ? '#ff4d2e'
-        : p.action === 'screen_set'
-          ? '#f59e0b'
-          : isOverdrive
-            ? '#facc15'
-            : blueHeat
-              ? '#38bdf8'
-              : p.team === 'home'
-                ? '#22d3ee'
-                : '#fb7185';
-      ctx.strokeStyle = ringColor;
-      ctx.lineWidth = p.action === 'screen_set' || onFire ? 3 : 2.2;
-      const pulse = Math.sin(this.time * 13) * 2;
+    // 2. Always-readable Team Foot Ring + Special Status Halo!
+    ctx.save();
+    const baseRing = p.team === 'home' ? 'rgba(56, 189, 248, 0.55)' : 'rgba(251, 113, 133, 0.48)';
+    const ringColor = onFire
+      ? '#ff4d2e'
+      : p.action === 'screen_set'
+        ? '#f59e0b'
+        : isOverdrive
+          ? '#facc15'
+          : blueHeat
+            ? '#38bdf8'
+            : isCarrier
+              ? p.team === 'home'
+                ? '#facc15'
+                : '#fb7185'
+              : baseRing;
+    ctx.strokeStyle = ringColor;
+    ctx.lineWidth = isCarrier || onFire || p.action === 'screen_set' ? 3 : 1.8;
+    const pulse = isCarrier || onFire ? Math.sin(this.time * 13) * 2 : 0;
+    ctx.beginPath();
+    ctx.ellipse(
+      p.x,
+      p.y + 4,
+      (p.action === 'screen_set' ? 24 : 18) + pulse,
+      (p.action === 'screen_set' ? 11 : 7.5) + pulse * 0.4,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.stroke();
+
+    // Active ball-handler directional pointer triangle
+    if (isCarrier) {
+      ctx.fillStyle = p.team === 'home' ? '#facc15' : '#fb7185';
       ctx.beginPath();
-      ctx.ellipse(
-        p.x,
-        p.y + 4,
-        (p.action === 'screen_set' ? 22 : 16) + pulse,
-        (p.action === 'screen_set' ? 10 : 7) + pulse * 0.4,
-        0,
-        0,
-        Math.PI * 2,
-      );
-      ctx.stroke();
-
-      // Flickering ON FIRE pixel flames around feet!
-      if (onFire) {
-        for (let i = 0; i < 4; i++) {
-          const fx = p.x + Math.cos(this.time * 10 + i * 1.6) * 12;
-          const fy = p.y - 4 - ((this.time * 40 + i * 11) % 18);
-          ctx.fillStyle = i % 2 === 0 ? '#ff4d2e' : '#facc15';
-          ctx.fillRect(Math.round(fx), Math.round(fy), 4, 4);
-        }
-      }
-      ctx.restore();
+      ctx.moveTo(p.x, p.y + 15);
+      ctx.lineTo(p.x - 5, p.y + 9);
+      ctx.lineTo(p.x + 5, p.y + 9);
+      ctx.closePath();
+      ctx.fill();
     }
 
-    // 3. Large Crisp Pixel Basketball Sprite (2.15x scale!)
+    // Flickering ON FIRE pixel flames around feet!
+    if (onFire) {
+      for (let i = 0; i < 5; i++) {
+        const fx = p.x + Math.cos(this.time * 10 + i * 1.3) * 14;
+        const fy = p.y - 6 - ((this.time * 44 + i * 11) % 24);
+        ctx.fillStyle = i % 2 === 0 ? '#ff4d2e' : '#facc15';
+        ctx.fillRect(Math.round(fx), Math.round(fy), 4, 4);
+      }
+    }
+    ctx.restore();
+
+    // 3. Two-Layer Expressive NBA Jam Big-Head + Body Character!
     const auraColor = onFire ? '#ff4d2e' : isOverdrive || p.subBuffTimer > 0 ? '#facc15' : null;
-    this.drawSpriteAt(
+    this.drawCharacterAt(
       ctx,
-      sprites.poses[pose],
+      sprites,
+      pose,
+      mood,
       p.x,
       p.y,
       p.z,
       p.facingX,
       p.data.appearance.heightScale,
+      p.animTime,
       auraColor,
+      p.team,
     );
 
-    // 4. Crisp Name Tag (Always readable for all 6 players on compact 3v3 court!)
+    // 4. Crisp Name + Jersey Number Tag perched cleanly above the giant head!
+    const headBonus = this.megaHeadMode ? 12 : 4;
     ctx.save();
-    const label = onFire ? `🔥${p.data.name}` : p.action === 'screen_set' ? '🧱擋拆' : p.data.name;
-    ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
+    const label = onFire
+      ? `🔥#${p.data.appearance.number} ${p.data.name}`
+      : p.action === 'screen_set'
+        ? `🧱擋拆`
+        : `#${p.data.appearance.number} ${p.data.name}`;
+    ctx.font = 'bold 9.5px "Noto Sans TC", sans-serif';
     ctx.textAlign = 'center';
-    const tw = Math.max(32, label.length * 9 + 8);
-    const ty = p.y - 54 * p.data.appearance.heightScale - p.z * 0.72;
-    ctx.fillStyle = 'rgba(7, 11, 22, 0.78)';
-    ctx.fillRect(p.x - tw / 2, ty - 10, tw, 13);
-    ctx.fillStyle = onFire ? '#fde047' : p.team === 'home' ? '#7dd3fc' : '#fda4af';
-    ctx.fillText(label, p.x, ty);
+    const tw = Math.max(40, label.length * 7.8 + 10);
+    const ty = p.y - (64 + headBonus) * p.data.appearance.heightScale - p.z * 0.72;
+    ctx.fillStyle = p.team === 'home' ? 'rgba(7, 17, 36, 0.85)' : 'rgba(36, 10, 20, 0.85)';
+    ctx.fillRect(p.x - tw / 2, ty - 11, tw, 13);
+    ctx.fillStyle = p.team === 'home' ? this.homeKit.primary : this.awayKit.primary;
+    ctx.fillRect(p.x - tw / 2, ty - 11, 3, 13);
+    ctx.fillStyle = onFire ? '#fde047' : p.team === 'home' ? '#f8fafc' : '#ffe4e6';
+    ctx.fillText(label, p.x + 1, ty - 1);
     ctx.restore();
   }
 
-  private drawSpriteAt(
+  private drawCharacterAt(
     ctx: CanvasRenderingContext2D,
-    sprite: HTMLCanvasElement,
+    sprites: import('./spriteBaker').PlayerSpriteSet,
+    pose: import('./spriteBaker').SpritePoseKey,
+    mood: import('./spriteBaker').FaceMood,
     x: number,
     y: number,
     z: number,
     facingX: number,
     heightScale: number,
+    animTime: number,
     glowColor: string | null,
+    _team: 'home' | 'away',
   ): void {
-    const scale = 2.05 * heightScale;
-    const dw = sprite.width * scale;
-    const dh = sprite.height * scale;
+    const bodyFrame = sprites.bodies[pose];
+    const headCanvas = sprites.heads[mood];
+
+    // Chunky arcade pixel scale: body ~1.35x (43x40px), Big Head ~1.38x (or 1.78x in NBA Jam MAX!)
+    const bodyScale = 1.32 * heightScale;
+    const headScale = (this.megaHeadMode ? 1.72 : 1.34) * (0.94 + (heightScale - 1) * 0.4);
 
     // Dynamic ground shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
     ctx.beginPath();
-    const sh = Math.max(0.4, 1 - z / 115);
-    ctx.ellipse(x, y + 4, 12 * sh, 5.5 * sh, 0, 0, Math.PI * 2);
+    const sh = Math.max(0.38, 1 - z / 120);
+    ctx.ellipse(x, y + 4, 15 * sh, 6 * sh, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y - z * 0.72));
     if (facingX < 0) ctx.scale(-1, 1);
+
     if (glowColor) {
       ctx.shadowColor = glowColor;
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = 14;
     }
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(sprite, -dw / 2, -dh + 6, dw, dh);
+
+    // 1. Draw athletic 32x30 body anchored at feet!
+    const bw = bodyFrame.canvas.width * bodyScale;
+    const bh = bodyFrame.canvas.height * bodyScale;
+    const bodyLeft = -bw / 2;
+    const bodyTop = -bh + 5;
+    ctx.drawImage(bodyFrame.canvas, bodyLeft, bodyTop, bw, bh);
+
+    // 2. Draw exaggerated expressive NBA Jam Big-Head perched on neck with lively bob!
+    const neckWorldX = bodyLeft + bodyFrame.neckX * bodyScale;
+    const strideBob = pose.startsWith('run') || pose === 'dribble' ? Math.sin(animTime * 16) * 1.6 : 0;
+    const neckWorldY = bodyTop + bodyFrame.neckY * bodyScale + strideBob;
+
+    const hw = headCanvas.width * headScale;
+    const hh = headCanvas.height * headScale;
+
+    ctx.save();
+    ctx.translate(neckWorldX, neckWorldY);
+    if (bodyFrame.headTilt !== 0) ctx.rotate(bodyFrame.headTilt);
+    // Anchor chin cleanly right onto the collar/neck!
+    ctx.drawImage(headCanvas, -hw * 0.5, -hh * 0.84, hw, hh);
+    ctx.restore();
+
+    // Comic spinning stars over head when ankle-broken!
+    if (pose === 'broken') {
+      ctx.shadowBlur = 0;
+      for (let i = 0; i < 3; i++) {
+        const ang = this.time * 7 + (i * Math.PI * 2) / 3;
+        const sx = neckWorldX + Math.cos(ang) * 18;
+        const sy = neckWorldY - hh * 0.92 + Math.sin(ang) * 5;
+        ctx.fillStyle = i % 2 === 0 ? '#facc15' : '#22d3ee';
+        ctx.fillRect(Math.round(sx - 2), Math.round(sy - 2), 4, 4);
+      }
+    }
+
     ctx.restore();
   }
 
@@ -1002,13 +1078,19 @@ export class MatchRenderer {
       }
       ctx.globalAlpha = 1;
 
+      // Enlarged crisp 48x48 Portrait + live ROARING Big-Head overlay on Cut-In!
       const sprites = sharedSpriteBank.getPlayerSprites(ci.player, ci.kit);
-      const pSize = Math.round(92 * uiScale);
+      const pSize = Math.round(98 * uiScale);
       const pxX = -W * 0.37 - (1 - slideIn) * 200 * uiScale;
       ctx.fillStyle = ci.color;
       ctx.fillRect(pxX - 4, -pSize / 2 - 4, pSize + 8, pSize + 8);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(sprites.portrait, pxX, -pSize / 2, pSize, pSize);
+      // Overlay the roaring 'hype' face right onto the portrait's head zone so they literally SCREAM on Cut-In!
+      const hypeHead = sprites.heads.hype;
+      const headW = pSize * (32 / 48);
+      const headH = pSize * (30 / 48);
+      ctx.drawImage(hypeHead, pxX + pSize * (8 / 48), -pSize / 2 + pSize * (4 / 48), headW, headH);
 
       const textX = pxX + pSize + Math.round(20 * uiScale);
       ctx.textAlign = 'left';

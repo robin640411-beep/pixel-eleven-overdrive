@@ -31,8 +31,8 @@ export const PortraitCanvas: React.FC<PortraitCanvasProps> = ({
   return (
     <canvas
       ref={ref}
-      width={24}
-      height={24}
+      width={48}
+      height={48}
       style={{ width: size, height: size, imageRendering: 'pixelated' }}
       className={`pixel-portrait ${className}`}
     />
