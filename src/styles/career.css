@@ -283,6 +283,24 @@
 .cv-mobile-top-btn{display:none!important;min-height:auto!important}
 .cv-id{gap:14px}
 .cv-id strong {margin-left:auto;font-size:26px}
+
+/* Style Wardrobe (Zero Dropdowns, Instant Live Preview!) */
+.cv-wardrobe-trigger{margin-top:6px;padding:4px 10px;min-height:30px;font-size:12px;background:#242c50;border:1px solid #6370a8;color:#e2e8ff}
+.cv-wardrobe-trigger.active{background:#12343b;border-color:var(--mint);color:var(--mint)}
+.cv-wardrobe{padding:11px;background:#0d1329;border:1px solid #3f4a75;display:flex;flex-direction:column;gap:9px}
+.cv-random-look{padding:3px 9px;min-height:28px;font-size:11.5px;background:#35253a;border:1px solid var(--gold);color:var(--gold)}
+.cv-wardrobe-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.cv-wardrobe-tabs button{padding:6px 4px;min-height:34px;font-size:11.5px;background:#171e3a;border:1px solid #394269;color:#cbd5f5}
+.cv-wardrobe-tabs button.active{background:#12343a;border-color:var(--mint);color:var(--mint)}
+.cv-cosmetic-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:196px;overflow-y:auto;padding-right:2px}
+.cv-cosmetic-chip{display:flex;align-items:center;gap:5px;padding:6px 7px;min-height:34px;background:#161d38;border:1px solid #384166;color:#e3e8fb;text-align:left;font-size:11.5px}
+.cv-cosmetic-chip span{font-size:13px;flex-shrink:0}
+.cv-cosmetic-chip b{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv-cosmetic-chip.active{background:#13363c;border-color:var(--mint);color:var(--mint)}
+.cv-swatch-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cv-swatches{display:flex;gap:6px;flex-wrap:wrap}
+.cv-swatch-btn{width:24px;height:24px;min-height:24px;border:2px solid #090d16;box-shadow:0 0 0 1px #525d8a}
+.cv-swatch-btn.active{box-shadow:0 0 0 2px var(--gold),0 0 8px var(--gold)}
 .cv-mini-stats{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--muted);padding:6px 10px;background:#0e1429}
 .cv-mini-stats b{color:var(--paper)}
 .cv-stats-wrap{display:flex;flex-direction:column;gap:6px}
@@ -350,6 +368,8 @@
   .cv-district .cv-step-badge{display:none}
   .cv :where(.cv-panel,.cv-route){padding:13px}
   .cv-subtabs-3{grid-template-columns:1fr}
+  .cv-wardrobe-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cv-cosmetic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .cv-picker-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .cv-pick-card{padding:7px}
   .cv-pick-card canvas{width:34px!important;height:34px!important}

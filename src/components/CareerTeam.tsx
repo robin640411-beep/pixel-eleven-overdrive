@@ -1,5 +1,13 @@
 import { useRef, useState } from 'react';
 import {
+  ACCENT_COLOR_SWATCHES,
+  EYEWEAR_OPTIONS,
+  FACE_DETAIL_OPTIONS,
+  HAIR_COLOR_SWATCHES,
+  HAIR_OPTIONS,
+  HEADGEAR_OPTIONS,
+} from '../game/data/cosmetics';
+import {
   ARCHETYPE_LABEL,
   getEquippedSkills,
   getPlayerOverall,
@@ -8,12 +16,14 @@ import {
   STYLE_META,
 } from '../game/data/formations';
 import { RELICS } from '../game/data/relics';
+import { resolveEyewear, resolveFaceTrait, resolveHeadgear } from '../renderer/spriteBaker';
 import {
   availablePoolSkills,
   BOND_RANKS,
   BOND_THRESHOLDS,
   claimSkillPick,
   clubFor,
+  customizeAppearance,
   effective,
   GEAR,
   getOpponent,
@@ -321,6 +331,8 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
     () => c.members.find(levelUpPending)?.data.id ?? c.members[0].data.id,
   );
   const [swapFromId, setSwapFromId] = useState<string | null>(null);
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const [wardrobeTab, setWardrobeTab] = useState<'headgear' | 'eyewear' | 'hair' | 'detail'>('headgear');
   const profileRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -520,15 +532,174 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
         </div>
 
         <div className="cv-id">
-          <Photo c={c} m={p} size={68} />
-          <div>
+          <Photo c={c} m={p} size={76} />
+          <div style={{ minWidth: 0 }}>
             <h2>{data.name}</h2>
             <small>
               「{data.nickname}」 · {ARCHETYPE_LABEL[data.archetype].name}
             </small>
+            {canEdit && (
+              <button
+                type="button"
+                className={`cv-wardrobe-trigger ${wardrobeOpen ? 'active' : ''}`}
+                onClick={() => setWardrobeOpen((open) => !open)}
+              >
+                🎨 {wardrobeOpen ? '收起造型衣櫃' : '自訂造型（帽飾・眼鏡・髮型）'}
+              </button>
+            )}
           </div>
           <strong>{getPlayerOverall(data)}</strong>
         </div>
+
+        {/* Interactive Visual Styling Wardrobe (Zero <select>, Instant Live Pixel Preview!) */}
+        {canEdit && wardrobeOpen && (() => {
+          const curHeadgear = resolveHeadgear(data);
+          const curEyewear = resolveEyewear(data);
+          const curTrait = resolveFaceTrait(data);
+          const curHair = data.appearance.hairStyle;
+          const applyStyle = (patch: Parameters<typeof customizeAppearance>[2]) =>
+            update(customizeAppearance(c, selected, patch));
+          const randomizeLook = () => {
+            const pick = <T,>(arr: readonly T[]) => arr[Math.floor(Math.random() * arr.length)];
+            applyStyle({
+              hairStyle: pick(HAIR_OPTIONS).id,
+              headgear: pick(HEADGEAR_OPTIONS).id,
+              eyewear: pick(EYEWEAR_OPTIONS).id,
+              faceTrait: pick(FACE_DETAIL_OPTIONS).id,
+              hair: pick(HAIR_COLOR_SWATCHES).hex,
+              accent: pick(ACCENT_COLOR_SWATCHES).hex,
+            });
+          };
+          return (
+            <div className="cv-wardrobe">
+              <div className="cv-between">
+                <span className="cv-label">STYLE WARDROBE // 即時換裝預覽</span>
+                <button type="button" className="cv-random-look" onClick={randomizeLook}>
+                  🎲 隨機潮搭
+                </button>
+              </div>
+              <div className="cv-wardrobe-tabs" role="tablist" aria-label="造型分類">
+                {(
+                  [
+                    ['headgear', '🧢 帽子頭帶'],
+                    ['eyewear', '👓 眼鏡護目'],
+                    ['hair', '✂️ 22款髮型'],
+                    ['detail', '✨ 臉飾配色'],
+                  ] as const
+                ).map(([tid, label]) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    key={tid}
+                    aria-selected={wardrobeTab === tid}
+                    className={wardrobeTab === tid ? 'active' : ''}
+                    onClick={() => setWardrobeTab(tid)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {wardrobeTab === 'headgear' && (
+                <div className="cv-cosmetic-grid">
+                  {HEADGEAR_OPTIONS.map((opt) => (
+                    <button
+                      type="button"
+                      key={opt.id}
+                      className={`cv-cosmetic-chip ${curHeadgear === opt.id ? 'active' : ''}`}
+                      onClick={() => applyStyle({ headgear: opt.id })}
+                    >
+                      <span>{opt.icon}</span>
+                      <b>{opt.name}</b>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {wardrobeTab === 'eyewear' && (
+                <div className="cv-cosmetic-grid">
+                  {EYEWEAR_OPTIONS.map((opt) => (
+                    <button
+                      type="button"
+                      key={opt.id}
+                      className={`cv-cosmetic-chip ${curEyewear === opt.id ? 'active' : ''}`}
+                      onClick={() => applyStyle({ eyewear: opt.id })}
+                    >
+                      <span>{opt.icon}</span>
+                      <b>{opt.name}</b>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {wardrobeTab === 'hair' && (
+                <div className="cv-cosmetic-grid">
+                  {HAIR_OPTIONS.map((opt) => (
+                    <button
+                      type="button"
+                      key={opt.id}
+                      className={`cv-cosmetic-chip ${curHair === opt.id ? 'active' : ''}`}
+                      onClick={() => applyStyle({ hairStyle: opt.id })}
+                    >
+                      <span>{opt.icon}</span>
+                      <b>{opt.name}</b>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {wardrobeTab === 'detail' && (
+                <div className="cv-flow" style={{ gap: 9 }}>
+                  <div className="cv-cosmetic-grid">
+                    {FACE_DETAIL_OPTIONS.map((opt) => (
+                      <button
+                        type="button"
+                        key={opt.id}
+                        className={`cv-cosmetic-chip ${curTrait === opt.id ? 'active' : ''}`}
+                        onClick={() => applyStyle({ faceTrait: opt.id })}
+                      >
+                        <span>{opt.icon}</span>
+                        <b>{opt.name}</b>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="cv-swatch-row">
+                    <small>髮色：</small>
+                    <div className="cv-swatches">
+                      {HAIR_COLOR_SWATCHES.map((sw) => (
+                        <button
+                          type="button"
+                          key={sw.hex}
+                          title={sw.name}
+                          aria-label={`髮色 ${sw.name}`}
+                          className={`cv-swatch-btn ${data.appearance.hair.toLowerCase() === sw.hex.toLowerCase() ? 'active' : ''}`}
+                          style={{ background: sw.hex }}
+                          onClick={() => applyStyle({ hair: sw.hex })}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="cv-swatch-row">
+                    <small>帽飾／頭帶配色：</small>
+                    <div className="cv-swatches">
+                      {ACCENT_COLOR_SWATCHES.map((sw) => (
+                        <button
+                          type="button"
+                          key={sw.hex}
+                          title={sw.name}
+                          aria-label={`飾品配色 ${sw.name}`}
+                          className={`cv-swatch-btn ${data.appearance.accent.toLowerCase() === sw.hex.toLowerCase() ? 'active' : ''}`}
+                          style={{ background: sw.hex }}
+                          onClick={() => applyStyle({ accent: sw.hex })}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         <p>{data.bio}</p>
 

@@ -44,7 +44,44 @@ export type HairStyle =
   | 'dreads'
   | 'slick'
   | 'bald_shine'
-  | 'flame_crown';
+  | 'flame_crown'
+  | 'cornrows'
+  | 'buzz_fade'
+  | 'long_waves'
+  | 'twin_tails'
+  | 'mullet'
+  | 'curtain_bangs'
+  | 'braided_crown'
+  | 'high_top'
+  | 'side_shave'
+  | 'samurai_bun';
+
+export type HeadgearId =
+  | 'none'
+  | 'sport_headband'
+  | 'ninja_bandana'
+  | 'backwards_cap'
+  | 'snapback_cap'
+  | 'beanie'
+  | 'bucket_hat'
+  | 'sweat_band_duo'
+  | 'king_crown'
+  | 'cat_ears'
+  | 'cyber_headphones'
+  | 'durag'
+  | 'sun_visor_cap';
+
+export type EyewearId =
+  | 'none'
+  | 'rec_specs'
+  | 'dark_shades'
+  | 'cyber_visor'
+  | 'round_glasses'
+  | 'pixel_shades'
+  | 'star_glasses'
+  | 'pilot_aviators'
+  | 'half_rim'
+  | 'heart_shades';
 
 export type FaceTrait =
   | 'none'
@@ -55,7 +92,9 @@ export type FaceTrait =
   | 'goggles'
   | 'earring'
   | 'mouthguard'
-  | 'cheek_stripe';
+  | 'cheek_stripe'
+  | 'nose_tape'
+  | 'star_tattoo';
 
 export type BodyBuild = 'lean' | 'athletic' | 'tank';
 
@@ -82,7 +121,9 @@ export interface AppearanceGene {
   skin: string;
   hair: string;
   hairStyle: HairStyle;
-  accent: string; // headband/sleeve/visor color
+  headgear?: HeadgearId;
+  eyewear?: EyewearId;
+  accent: string; // headband/hat/sleeve/visor color
   shoes: string;
   number: number;
   heightScale: number; // 0.94 (PG) .. 1.16 (BIG)

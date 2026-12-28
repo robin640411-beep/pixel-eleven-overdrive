@@ -8,6 +8,7 @@ import {
   availablePoolSkills,
   claimSkillPick,
   completeGame,
+  customizeAppearance,
   effective,
   enterRoute,
   fameDiscount,
@@ -38,6 +39,12 @@ import {
   type Reward,
   type Route,
 } from '../career';
+import {
+  EYEWEAR_OPTIONS,
+  FACE_DETAIL_OPTIONS,
+  HAIR_OPTIONS,
+  HEADGEAR_OPTIONS,
+} from '../data/cosmetics';
 import { getEquippedSkills } from '../data/formations';
 import { DRAFT_POOL, STARTER_CLUBS } from '../data/roster';
 import { EVENT_CARDS } from '../tour';
@@ -360,5 +367,33 @@ describe('30-Game 5-District Career progression and v2 saves', () => {
     const swapped = swap(recruited, 2, 3);
     expect(swapped.rotation).toBeUndefined();
     expect(swapped.goal).toBe(0);
+  });
+
+  it('supports 22 hairstyles, 13 headgear, 10 eyewear, and live Career appearance customization', () => {
+    expect(HAIR_OPTIONS).toHaveLength(22);
+    expect(HEADGEAR_OPTIONS).toHaveLength(13);
+    expect(EYEWEAR_OPTIONS).toHaveLength(10);
+    expect(FACE_DETAIL_OPTIONS).toHaveLength(9);
+
+    const c = season();
+    const styled = customizeAppearance(c, a, {
+      hairStyle: 'samurai_bun',
+      headgear: 'backwards_cap',
+      eyewear: 'pixel_shades',
+      faceTrait: 'star_tattoo',
+      hair: '#22d3ee',
+      accent: '#ec4899',
+    });
+    const eff = effective(player(styled, a));
+    expect(eff.appearance.hairStyle).toBe('samurai_bun');
+    expect(eff.appearance.headgear).toBe('backwards_cap');
+    expect(eff.appearance.eyewear).toBe('pixel_shades');
+    expect(eff.appearance.faceTrait).toBe('star_tattoo');
+    expect(eff.appearance.hair).toBe('#22d3ee');
+    expect(eff.appearance.accent).toBe('#ec4899');
+
+    // Rejects appearance mutations during live watch phase
+    const live = play(styled);
+    expect(customizeAppearance(live, a, { headgear: 'king_crown' })).toBe(live);
   });
 });

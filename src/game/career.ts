@@ -7,7 +7,16 @@ import { ALL_SKILL_IDS, SKILL_META, getEquippedSkills, getPlayerSkillPool } from
 import { ALL_RELIC_IDS } from './data/relics';
 import { DRAFT_POOL, STARTER_CLUBS } from './data/roster';
 import { CHAPTERS, EVENT_CARDS } from './tour';
-import type { ClubPreset, MatchResult, OpponentClub, PlayerData, PlayerStats, RelicId, SkillId } from './types';
+import type {
+  AppearanceGene,
+  ClubPreset,
+  MatchResult,
+  OpponentClub,
+  PlayerData,
+  PlayerStats,
+  RelicId,
+  SkillId,
+} from './types';
 
 export const CAREER_KEY = 'street_hoops_career_v2';
 export const MAX_ROSTER = 6;
@@ -266,7 +275,6 @@ export function effective(p: Member, bench = false): PlayerData {
     stats: adjust(p.data.stats, boost, bonus),
     appearance: {
       ...p.data.appearance,
-      ...(gear ? { [gear.stat === 'spd' || gear.stat === 'dnk' ? 'shoes' : 'accent']: gear.color } : {}),
     },
   };
 }
@@ -412,6 +420,19 @@ export function claimSkillPick(c: Career, id: string, skillId: SkillId): Career 
   p.skillPicksUsed += 1;
   addSkillToMember(p, skillId, true);
   next.news = `${p.data.name} 領悟專屬特技【${SKILL_META[skillId].name}】！`;
+  return next;
+}
+
+export type AppearancePatch = Partial<
+  Pick<AppearanceGene, 'hairStyle' | 'hair' | 'headgear' | 'eyewear' | 'faceTrait' | 'accent'>
+>;
+
+export function customizeAppearance(c: Career, id: string, patch: AppearancePatch): Career {
+  if (!['prep', 'map', 'stop'].includes(c.phase)) return c;
+  const next = structuredClone(c);
+  const p = player(next, id);
+  if (!p) return c;
+  p.data.appearance = { ...p.data.appearance, ...patch };
   return next;
 }
 
@@ -615,6 +636,8 @@ export function visit(c: Career, v: Visit): Career {
       if (!item || p.gear === v.gear || price(c, item.price) > c.money) return c;
       next.money -= price(c, item.price);
       p.gear = v.gear;
+      if (item.stat === 'spd' || item.stat === 'dnk') p.data.appearance.shoes = item.color;
+      else p.data.appearance.accent = item.color;
       next.news = `${p.data.name} 裝上${item.name}。`;
       break;
     }

@@ -2,8 +2,10 @@ import { CUP_OPPONENTS } from './data/roster';
 import type {
   Archetype,
   CourtTheme,
+  EyewearId,
   FaceTrait,
   HairStyle,
+  HeadgearId,
   OpponentClub,
   PlayerData,
   PlayerRole,
@@ -57,16 +59,84 @@ const ARCHETYPES: Record<SkillId, Archetype> = {
 };
 const SKINS = ['#ffdbac', '#c68642', '#8d5524', '#f1c27d', '#b77950'];
 const HAIR = ['#101828', '#ff7043', '#78350f', '#fef3c7', '#374151', '#cbd5e1', '#311548'];
-const TRAITS: FaceTrait[] = ['goggles', 'cheek_stripe', 'earring', 'bandaid', 'scar', 'mouthguard'];
+const TRAITS: FaceTrait[] = [
+  'none',
+  'cheek_stripe',
+  'earring',
+  'bandaid',
+  'scar',
+  'mouthguard',
+  'nose_tape',
+  'star_tattoo',
+];
+const MALE_EXTRA_HAIRS: HairStyle[] = [
+  'high_top',
+  'cornrows',
+  'buzz_fade',
+  'mullet',
+  'curtain_bangs',
+  'samurai_bun',
+  'side_shave',
+];
+const FEMALE_EXTRA_HAIRS: HairStyle[] = [
+  'long_waves',
+  'twin_tails',
+  'braided_crown',
+  'side_shave',
+  'curtain_bangs',
+];
+const TOUR_HEADGEAR: HeadgearId[] = [
+  'none',
+  'sport_headband',
+  'backwards_cap',
+  'ninja_bandana',
+  'beanie',
+  'bucket_hat',
+  'sweat_band_duo',
+  'snapback_cap',
+  'cyber_headphones',
+  'durag',
+  'sun_visor_cap',
+  'cat_ears',
+];
+const TOUR_EYEWEAR: EyewearId[] = [
+  'none',
+  'none',
+  'rec_specs',
+  'dark_shades',
+  'round_glasses',
+  'pixel_shades',
+  'half_rim',
+  'pilot_aviators',
+  'cyber_visor',
+  'star_glasses',
+  'heart_shades',
+];
 
 // 順序只決定場上對位位置。存檔以隊伍代號與位置識別球員。
 function makeStarters(squad: Squad): PlayerData[] {
   const [primary, secondary] = squad.uniform;
-  return squad.lineup.map(([name, nickname, skills, stats, number, gender, hairStyle, bio], slot) => {
+  let idHash = 0;
+  for (let i = 0; i < squad.id.length; i++) idHash = (idHash * 31 + squad.id.charCodeAt(i)) >>> 0;
+  return squad.lineup.map(([name, nickname, skills, stats, number, gender, baseHair, bio], slot) => {
     const role = ROLES[slot];
     const primarySkill = skills[0];
     const [spd, sht, dnk, pas, def] = stats;
     const peak = Math.max(...stats);
+    const seed = idHash + number * 17 + slot * 29;
+    const hairStyle: HairStyle =
+      seed % 3 === 0
+        ? (gender === 'female' ? FEMALE_EXTRA_HAIRS : MALE_EXTRA_HAIRS)[
+            seed % (gender === 'female' ? FEMALE_EXTRA_HAIRS.length : MALE_EXTRA_HAIRS.length)
+          ]
+        : baseHair;
+    let headgear: HeadgearId =
+      squad.id === 'midnight' && slot === 1
+        ? 'king_crown'
+        : TOUR_HEADGEAR[(seed + 3) % TOUR_HEADGEAR.length];
+    if (gender === 'male' && headgear === 'cat_ears') headgear = 'cyber_headphones';
+    let eyewear: EyewearId = TOUR_EYEWEAR[(seed + 5) % TOUR_EYEWEAR.length];
+    if (gender === 'male' && eyewear === 'heart_shades') eyewear = 'pixel_shades';
     return {
       id: `tour_${squad.id}_${role.toLowerCase()}`,
       name,
@@ -82,6 +152,8 @@ function makeStarters(squad: Squad): PlayerData[] {
         number,
         gender,
         hairStyle,
+        headgear,
+        eyewear,
         skin: SKINS[(number + slot) % SKINS.length],
         hair: slot === 1 ? secondary : HAIR[number % HAIR.length],
         faceTrait: TRAITS[(number + slot) % TRAITS.length],
