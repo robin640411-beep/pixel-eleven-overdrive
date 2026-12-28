@@ -1400,12 +1400,12 @@ body,
 }
 
 /* ============================================================
-   100-DUNK ENCYCLOPEDIA & LIVE PREVIEW MODAL
+   190-MOVES ENCYCLOPEDIA & LIVE PREVIEW MODAL (Unified Arcade Palette)
    ============================================================ */
 .gallery-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(4, 7, 16, 0.86);
+  background: rgba(6, 9, 24, 0.88);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1419,8 +1419,11 @@ body,
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px;
+  padding: 16px;
   overflow: hidden;
+  background: linear-gradient(145deg, #1d2240, #10152c 70%);
+  border: 2px solid #ffb749;
+  box-shadow: 0 12px 40px rgba(3, 5, 18, 0.85);
 }
 
 .gallery-header {
@@ -1430,6 +1433,10 @@ body,
   gap: 10px;
 }
 
+.gallery-header .panel-eyebrow {
+  color: #ffb749;
+}
+
 .gallery-category-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1437,10 +1444,11 @@ body,
 }
 
 .gallery-category-tabs .px-btn-mini {
-  padding: 7px 8px;
-  font-size: 12px;
+  padding: 8px 8px;
+  font-size: 12.5px;
   text-align: center;
   white-space: nowrap;
+  border-radius: 0;
 }
 
 .gallery-preview-row {
@@ -1453,15 +1461,15 @@ body,
 .gallery-canvas {
   width: 100%;
   aspect-ratio: 540 / 310;
-  border: 2px solid #3b5284;
+  border: 2px solid #41486b;
   background: #090e1d;
   image-rendering: pixelated;
   display: block;
 }
 
 .gallery-selected-info {
-  background: rgba(7, 11, 22, 0.82);
-  border: 1px solid #263558;
+  background: #0d1329;
+  border: 1px solid #353d60;
   padding: 12px;
 }
 
@@ -1474,7 +1482,7 @@ body,
 }
 
 .dunk-specs strong {
-  color: #fde047;
+  color: #64efc4;
   font-family: monospace;
 }
 
@@ -1495,22 +1503,22 @@ body,
 }
 
 .dunk-tile {
-  background: rgba(9, 13, 24, 0.86);
-  border: 2px solid;
+  background: #121730;
+  border: 1px solid;
   color: #e2e8f0;
-  padding: 6px 8px;
+  padding: 7px 8px;
   text-align: left;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 11px;
+  font-size: 11.5px;
 }
 
 .dunk-tile.selected {
-  background: rgba(250, 204, 21, 0.16);
+  background: rgba(255, 183, 73, 0.16);
   color: #ffffff;
-  box-shadow: 0 0 12px rgba(250, 204, 21, 0.5);
+  box-shadow: 0 0 12px rgba(255, 183, 73, 0.45);
 }
 
 .dunk-tile-top {
@@ -1518,7 +1526,7 @@ body,
   justify-content: space-between;
   font-family: 'Press Start 2P', monospace;
   font-size: 9px;
-  color: #facc15;
+  color: #ffb749;
 }
 
 @media (max-width: 768px) {

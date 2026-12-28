@@ -1,129 +1,212 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { loadUnlockedCrossoverIds } from '../engine/crossoverCatalog';
 import { loadUnlockedDunkIds } from '../engine/matchEngine';
 import { loadUnlockedPassIds } from '../engine/passCatalog';
 import { loadUnlockedThreeIds } from '../engine/threeCatalog';
-import { SKILL_META, TACTIC_META } from '../game/data/formations';
-import { STARTER_CLUBS } from '../game/data/roster';
-import type { ClubPreset } from '../game/types';
+import { TACTIC_META } from '../game/data/formations';
+import { CUP_OPPONENTS, STARTER_CLUBS } from '../game/data/roster';
+import { CHAPTERS } from '../game/tour';
+import type { ClubPreset, OpponentClub } from '../game/types';
 import { DunkGalleryModal } from './DunkGalleryModal';
 import { PortraitCanvas } from './PortraitCanvas';
+import { StreetPoster } from './StreetPoster';
+import '../styles/title.css';
+import '../styles/cup.css';
 
 interface TitleScreenProps {
   onSelectClub: (club: ClubPreset) => void;
-  onQuickKickoff: (club: ClubPreset) => void;
+  onQuickKickoff: (club: ClubPreset, opp: OpponentClub, court: OpponentClub) => void;
   championshipsWon: number;
+  onStartCareer: (club: ClubPreset) => void;
+  onContinue: () => void;
+  saved?: { club: string; chapter: string; games: number; ended: boolean };
+  careerTitles: number;
+}
+
+const modes = { career: '街頭生涯', cup: '街頭爭霸盃', quick: '快速比賽' };
+type Mode = keyof typeof modes;
+
+// Four cup teams also play as career bosses. Give them a single quick-pick
+// group and keep the standard cup ratings for exhibition games.
+const opponentGroups = [
+  { name: modes.cup, clubs: CUP_OPPONENTS },
+  ...CHAPTERS.map(({ name, opponents, boss }) => ({
+    name,
+    clubs: [...opponents, boss].filter(o => !CUP_OPPONENTS.some(c => c.enName === o.enName)),
+  })),
+];
+const exhibitionClubs = opponentGroups.flatMap(g => g.clubs);
+const exhibitionCourts = CHAPTERS.map(c => c.boss);
+
+const pixels = {
+  ball: 'M6 0h4v1H6zM3 2h3v3L4 7 2 5V4h1zM1 6l2 2-2 2zM1 11l4-4 4 4-4 4H4v-1H3v-1H2v-2zM7 15l3-3 3 2-3 2H7zM15 6l-3 3-5-5V1h4v1h2v2h2zM14 13l-3-3 4-3v4h-1z',
+  book: 'M0 2h6v1h1v1h2V3h1V2h6v12h-6v1H6v-1H0zm2 2v8h4v1h1V6H6V5H5V4zm12 0h-3v1h-1v1H9v7h1v-1h4z',
+  cup: 'M3 1h10v2h3v5h-2v1h-2v1H9v3h3v2H4v-2h3v-3H4V9H2V8H0V3h3zm0 4H2v2h1zm10 2h1V5h-1zM5 3v4h1v1h1V3z',
+  quick: 'M7 0h7L9 6h5L4 16l2-7H1Z',
+  go: 'M2 1h4v1h1v1h1v1h1v1h1v1h1v4h-1v1H9v1H8v1H7v1H6v1H2v-2h1v-1h1v-1h1v-1h1V9h1V7H6V6H5V5H4V4H3V3H2z',
+  selected: 'M1 7h3v2h2v2h1V9h2V7h2V5h2V3h3v4h-2v2h-2v2h-2v2H8v2H5v-2H3v-2H1z',
+};
+
+function Glyph({ name }: { name: keyof typeof pixels }) {
+  return <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+    <path fillRule="evenodd" d={pixels[name]} />
+  </svg>;
+}
+
+function TitleLogo() {
+  return (
+    <h1 className="arcade-logo" aria-label="熱血街球監督：絕殺 3v3">
+      <span>熱血街球監督</span>
+      <strong>絕殺
+        <svg aria-hidden="true" viewBox="0 0 142 74">
+          <defs>
+            <linearGradient id="slam-fill" x1="0" x2="0" y1="0" y2="1">
+              <stop stopColor="#ffe87b" /><stop offset=".5" stopColor="#ffb538" /><stop offset="1" stopColor="#ff7326" />
+            </linearGradient>
+          </defs>
+          <path fill="url(#slam-fill)" d="M0 3H44L50 9V30L43 37L50 44V65L44 71H0V56H33V44H10V30H33V18H0Z
+            M92 3H136L142 9V30L135 37L142 44V65L136 71H92V56H125V44H102V30H125V18H92Z
+            M50 25H65L71 50L77 25H92L79 71H63Z" />
+        </svg>
+      </strong>
+      <small>OVERDRIVE</small>
+    </h1>
+  );
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
-  onSelectClub,
-  onQuickKickoff,
-  championshipsWon,
+  onSelectClub, onQuickKickoff, championshipsWon, onStartCareer, onContinue, saved, careerTitles,
 }) => {
   const [showGallery, setShowGallery] = useState(false);
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [club, setClub] = useState(STARTER_CLUBS[0]);
+  const [opp, setOpp] = useState(CUP_OPPONENTS[0]);
+  const [court, setCourt] = useState(CUP_OPPONENTS[0]);
+  const replaceSave = useRef<HTMLDialogElement>(null);
   const unlockedCount =
-    loadUnlockedDunkIds().length +
-    loadUnlockedCrossoverIds().length +
-    loadUnlockedThreeIds().length +
-    loadUnlockedPassIds().length;
+    loadUnlockedDunkIds().length + loadUnlockedCrossoverIds().length +
+    loadUnlockedThreeIds().length + loadUnlockedPassIds().length;
+
+  const chooseMode = (next: Mode | null) => {
+    setMode(next);
+    window.scrollTo(0, 0);
+  };
+
+  const start = () => {
+    if (mode === 'cup') onSelectClub(club);
+    if (mode === 'quick') onQuickKickoff(club, opp, court);
+    if (mode === 'career') {
+      if (saved) replaceSave.current?.showModal();
+      else onStartCareer(club);
+    }
+  };
 
   return (
-    <div className="screen-shell title-screen">
-      <div className="title-hero">
-        <div className="title-badge-row">
-          <span className="px-tag tag-gold">3v3 街頭淘汰盃・全 4 場制霸（每場搶 21 分）</span>
-          <button
-            className="px-btn px-btn-fire px-btn-mini"
-            onClick={() => setShowGallery(true)}
-          >
-            🔥 190 種狂暴動作圖鑑＆試演（100扣・40過人・30三分・20傳球｜{unlockedCount}/190）
-          </button>
-          {championshipsWon > 0 && (
-            <span className="px-tag tag-emerald">🏆 制霸冠軍：{championshipsWon} 次</span>
+    <>
+      <div className={`arcade-home${mode ? ' is-selecting' : ''}`}>
+        <div className="arcade-scene"><StreetPoster /></div>
+        <header className="arcade-nav">
+          {mode ? (
+            <button className="arcade-back" onClick={() => chooseMode(null)}><Glyph name="go" /> 返回首頁</button>
+          ) : (
+            <div className="arcade-brand"><Glyph name="ball" /> STREET HOOPS</div>
           )}
-        </div>
-        <h1 className="hero-title">
-          <span className="hero-title-cn">熱血街球監督：絕殺 3v3</span>
-          <span className="hero-title-en">STREET HOOPS 3v3: OVERDRIVE</span>
-        </h1>
-        <p className="hero-subtitle">
-          經典 NBA JAM 橫向全場 3v3（左右雙籃框快攻對決）！內建 100 種灌籃＋40 種過人＋30 種三分＋20 種神仙傳球，男女混編誇張大頭球星激戰 4 場街頭爭霸盃。
-        </p>
-      </div>
+          <button className="arcade-book" onClick={() => setShowGallery(true)}>
+            <Glyph name="book" /> 動作圖鑑 <b>{unlockedCount}<span> / 190</span></b>
+          </button>
+        </header>
 
-      <div className="club-grid">
-        {STARTER_CLUBS.map((club) => {
-          const ace = club.starters[1] ?? club.starters[0];
-          const aceSkill = SKILL_META[ace.skill];
-          const tac = TACTIC_META[club.tactic];
-
-          return (
-            <div
-              key={club.id}
-              className="px-panel club-card"
-              style={{ '--accent': club.badgeColor } as React.CSSProperties}
-            >
-              <div className="club-card-head">
-                <div
-                  className="club-crest"
-                  style={{
-                    background: `linear-gradient(135deg, ${club.badgeColor}, ${club.badgeAccent})`,
-                  }}
-                >
-                  {club.name.slice(0, 2)}
-                </div>
-                <div>
-                  <div className="club-en">{club.enName}</div>
-                  <h2 className="club-name">{club.name}</h2>
-                </div>
-              </div>
-
-              <p className="club-motto">{club.motto}</p>
-
-              <div className="club-ace-box">
-                <PortraitCanvas player={ace} kit={club.kit} size={60} />
-                <div className="club-ace-meta">
-                  <div className="ace-label">當家王牌 #{ace.appearance.number}</div>
-                  <div className="ace-name">
-                    {ace.name} &ldquo;{ace.nickname}&rdquo;
-                  </div>
-                  <span
-                    className="skill-pill"
-                    style={{ borderColor: aceSkill.color, color: aceSkill.accent }}
-                  >
-                    ⚡ {aceSkill.name}
-                  </span>
-                </div>
-              </div>
-
-              <div className="club-tags">
-                <span className="mini-chip">NBA JAM 全場雙框 3v3</span>
-                <span className="mini-chip" style={{ color: tac.color }}>
-                  招牌 {tac.name}
+        {!mode ? (
+          <main className="arcade-main">
+            <TitleLogo />
+            <div className="arcade-play">
+              <button
+                className="arcade-primary"
+                onClick={saved ? onContinue : () => chooseMode('career')}
+              >
+                <span>
+                  <strong>{saved ? saved.ended ? '回顧街頭生涯' : '繼續街頭生涯' : modes.career}</strong>
+                  <small>{saved ? `${saved.club}・${saved.chapter}・${saved.games} 場` : '培養球員，累積羈絆，挑戰五大街區'}</small>
                 </span>
-                <span className="mini-chip">3 先發 + 2 奇兵</span>
+                <Glyph name="go" />
+              </button>
+              <div className="arcade-other">
+                {(['cup', 'quick'] as const).map((key) => (
+                  <button key={key} onClick={() => chooseMode(key)}>
+                    <Glyph name={key} /> {modes[key]}
+                  </button>
+                ))}
               </div>
-
-              <div className="club-actions">
-                <button className="px-btn px-btn-primary" onClick={() => onSelectClub(club)}>
-                  進入更衣室排陣 →
-                </button>
-                <button className="px-btn px-btn-ghost" onClick={() => onQuickKickoff(club)}>
-                  🏀 直接開打！
-                </button>
-              </div>
+              {saved && <button className="arcade-new" onClick={() => chooseMode('career')}>＋ 展開新生涯</button>}
             </div>
-          );
-        })}
+          </main>
+        ) : (
+          <main className="arcade-choose">
+            <header>
+              <div><small>{modes[mode]}</small><h1>選擇你的球隊</h1></div>
+              <p>{mode === 'career'
+                ? '排好陣容就能觀賽。隊友一起上場、互相助攻，練出專屬配合。'
+                : mode === 'cup' ? '四場單淘汰賽。每次晉級都能補強陣容，帶隊奪冠。'
+                : '選好對手和球場，直接觀賞一場搶 21 分的對決。'}</p>
+            </header>
+            <div className="arcade-teams" role="group" aria-label="你的球隊">
+              {STARTER_CLUBS.map(team => (
+                <button
+                  key={team.id} aria-pressed={team === club}
+                  style={{ '--team': team.badgeColor } as React.CSSProperties}
+                  onClick={() => setClub(team)}
+                >
+                  <span className="arcade-tick"><Glyph name="selected" /></span>
+                  <span className="arcade-faces">
+                    {team.starters.map(p => <PortraitCanvas key={p.id} player={p} kit={team.kit} />)}
+                  </span>
+                  <span className="arcade-team-info">
+                    <small>{team.enName}</small><strong>{team.name}</strong>
+                    <span>{TACTIC_META[team.tactic].name}</span>
+                  </span>
+                  <span className="arcade-lineup">{team.starters.map(p => p.name).join('  /  ')}</span>
+                </button>
+              ))}
+            </div>
+            {mode === 'quick' && (
+              <div className="arcade-versus">
+                <label>對手
+                  <select value={opp.enName} onChange={e => setOpp(exhibitionClubs[e.target.selectedIndex])}>
+                    {opponentGroups.map(g => (
+                      <optgroup key={g.name} label={g.name}>
+                        {g.clubs.map(o => <option key={o.enName} value={o.enName}>{o.name}</option>)}
+                      </optgroup>
+                    ))}
+                  </select>
+                </label>
+                <label>球場
+                  <select value={court.court} onChange={e => setCourt(exhibitionCourts[e.target.selectedIndex])}>
+                    {exhibitionCourts.map(o => <option key={o.court} value={o.court}>{o.courtName}</option>)}
+                  </select>
+                </label>
+              </div>
+            )}
+            <button className="arcade-primary" onClick={start}>
+              {mode === 'career' ? '展開街頭生涯' : mode === 'cup' ? '進入更衣室' : '開始比賽'}
+              <Glyph name="go" />
+            </button>
+          </main>
+        )}
+        {!mode && (
+          <footer className="arcade-record">
+            <Glyph name="cup" /> 生涯冠軍 <b>{careerTitles}</b> <i /> 盃賽冠軍 <b>{championshipsWon}</b>
+          </footer>
+        )}
+        <dialog className="arcade-confirm" ref={replaceSave} aria-labelledby="replace-heading">
+          <h2 id="replace-heading">要展開新生涯嗎？</h2>
+          <p>選擇「{club.name}」會覆蓋「{saved?.club}」的 {saved?.games} 場生涯存檔。原有的球員培養和羈絆將無法復原。</p>
+          <div>
+            <button onClick={() => replaceSave.current?.close()}>保留存檔</button>
+            <button onClick={() => onStartCareer(club)}>確認覆蓋</button>
+          </div>
+        </dialog>
       </div>
-
-      <div className="title-footer-hints">
-        <span>🕹️ 經典 <strong>NBA JAM 橫向捲動視角</strong>（我方攻右框・對手攻左框・全場狂飆快攻！）</span>
-        <span>💥 內建 <strong>190 種真實動作</strong>（100 灌籃＋40 過人＋30 三分＋20 神傳，全可 60fps 試演！）</span>
-        <span>📱 電腦寬螢幕＋手機直／橫式雙介面支援，單手也能一鍵指揮 <strong>CLUTCH TIME</strong></span>
-      </div>
-
       {showGallery && <DunkGalleryModal onClose={() => setShowGallery(false)} />}
-    </div>
+    </>
   );
 };

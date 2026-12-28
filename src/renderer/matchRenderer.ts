@@ -78,6 +78,16 @@ const COURT_PALETTES: Record<CourtTheme, CourtPalette> = {
     spotlightColor: 'rgba(125, 211, 252, 0.24)',
     spotlightAlpha: 0.28,
   },
+  underground: {
+    outerBg: '#081715',
+    floorA: '#173835',
+    floorB: '#153330',
+    paintFill: '#087567',
+    lineColor: '#fee7ae',
+    arcGlow: '#ffaf30',
+    spotlightColor: 'rgba(255, 184, 71, 0.27)',
+    spotlightAlpha: 0.26,
+  },
   starlight_dome: {
     outerBg: '#060a18',
     floorA: '#c68e50',
@@ -89,6 +99,113 @@ const COURT_PALETTES: Record<CourtTheme, CourtPalette> = {
     spotlightAlpha: 0.34,
   },
 };
+
+// The disused metro platform runs along the upper sideline, behind the fans.
+function paintStation(ctx: CanvasRenderingContext2D, width: number): void {
+  ctx.save();
+  ctx.fillStyle = '#0c2322';
+  ctx.fillRect(0, 0, width, ARENA_MARGIN_Y);
+  for (let x = 0; x < width; x += 32) {
+    for (let y = 0; y < ARENA_MARGIN_Y; y += 12) {
+      ctx.fillStyle = y % 24 ? '#294442' : '#25403e';
+      ctx.fillRect(x - (y % 24), y, 31, 11);
+    }
+  }
+  ctx.fillStyle = '#db8920';
+  ctx.fillRect(0, 49, width, 5);
+  ctx.fillStyle = '#061514';
+  ctx.fillRect(0, 60, width, 36);
+  ctx.font = '900 12px monospace';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  for (let bay = -4; bay <= 4; bay++) {
+    const x = width / 2 + bay * 184;
+    ctx.fillStyle = '#091b1d';
+    ctx.fillRect(x - 92, 0, 15, 96);
+    ctx.fillRect(x - 46, 26, 92, 21);
+    ctx.fillStyle = '#4a6461';
+    ctx.fillRect(x - 92, 0, 3, 96);
+    ctx.fillRect(x - 83, 0, 2, 96);
+    ctx.fillStyle = '#ffc047';
+    if (bay % 2 === 0) {
+      ctx.fillRect(x + 26, 28, 18, 17);
+      ctx.fillText('PLATFORM', x - 9, 37);
+      ctx.fillStyle = '#132a27';
+      ctx.fillText('0', x + 35, 37);
+    } else {
+      ctx.fillText(x < width / 2 ? '<<<  EXIT' : 'EXIT  >>>', x, 37);
+    }
+    ctx.save();
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = '#ffad32';
+    ctx.fillStyle = '#fff0ae';
+    ctx.fillRect(x - 75, 18, 150, 4);
+    ctx.restore();
+    // Recessed platform screen doors and vertical handles.
+    for (const dx of [-76, 49]) {
+      ctx.fillStyle = '#0c2322';
+      ctx.fillRect(x + dx, 25, 28, 58);
+      ctx.fillStyle = '#557975';
+      ctx.fillRect(x + dx + 3, 29, 22, 25);
+      ctx.fillStyle = '#091716';
+      ctx.fillRect(x + dx + 13, 25, 2, 58);
+    }
+  }
+  ctx.restore();
+}
+
+function paintPlatformFloor(ctx: CanvasRenderingContext2D, ox: number, oy: number): void {
+  ctx.save();
+  ctx.translate(ox, oy);
+  // Concrete slabs, brass expansion joints and chevrons on the platform edges.
+  for (let x = 20; x < COURT_W - 20; x += 90) {
+    ctx.fillStyle = 'rgba(0,12,12,0.28)';
+    ctx.fillRect(x, 0, 1, COURT_H);
+    ctx.fillStyle = 'rgba(255,219,145,0.24)';
+    for (let y = 0; y < COURT_H; y += COURT_H / 8) {
+      ctx.fillRect(x + 5, y + 5, 2, 2);
+      ctx.fillRect(x + 83, y + 5, 2, 2);
+    }
+  }
+  for (const x of [0, COURT_W - 14]) {
+    ctx.fillStyle = '#071615';
+    ctx.fillRect(x, 0, 14, COURT_H);
+    ctx.fillStyle = '#e4a735';
+    for (let y = 2; y < COURT_H - 8; y += 18) {
+      for (let i = 0; i < 7; i++) ctx.fillRect(x + i * 2, y + i, 2, 8);
+    }
+  }
+  ctx.fillStyle = '#f5ad2a';
+  ctx.fillRect(20, COURT_H + 3, COURT_W - 40, 3);
+  for (let x = 20; x < COURT_W - 20; x += 12) ctx.fillRect(x, COURT_H + 9, 8, 3);
+  ctx.restore();
+}
+
+// Pixel-art front of the last train, painted inside the center circle.
+function paintMetroEmblem(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#082c2b';
+  ctx.beginPath();
+  ctx.arc(0, 0, 44, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#faba42';
+  ctx.fillRect(-22, -26, 44, 44);
+  ctx.fillRect(-18, -30, 36, 52);
+  for (let i = 0; i < 4; i++) {
+    ctx.fillRect(-14 - 2 * i, 22 + 3 * i, 6, 3);
+    ctx.fillRect(8 + 2 * i, 22 + 3 * i, 6, 3);
+  }
+  ctx.fillStyle = '#082c2b';
+  ctx.fillRect(-8, -26, 16, 4);
+  ctx.fillRect(-18, -18, 16, 19);
+  ctx.fillRect(2, -18, 16, 19);
+  ctx.fillRect(-18, 7, 36, 9);
+  ctx.fillStyle = '#ffefbb';
+  ctx.fillRect(-15, 9, 5, 5);
+  ctx.fillRect(10, 9, 5, 5);
+  ctx.restore();
+}
 
 export class MatchRenderer {
   readonly camera = new CourtCamera();
@@ -157,6 +274,8 @@ export class MatchRenderer {
         ctx.fillStyle = 'rgba(0,0,0,0.28)';
         for (let r = 0; r < 6; r++) ctx.fillRect(16 + i * 118 + r * 16, 26, 5, 58);
       }
+    } else if (theme === 'underground') {
+      paintStation(ctx, totalW);
     } else {
       ctx.fillStyle = '#0d152a';
       ctx.fillRect(0, 0, totalW, ARENA_MARGIN_Y + 16);
@@ -178,6 +297,7 @@ export class MatchRenderer {
       ctx.fillStyle = i % 2 === 0 ? pal.floorA : pal.floorB;
       ctx.fillRect(ox + 20, oy + i * rowH, COURT_W - 40, rowH + 1);
     }
+    if (theme === 'underground') paintPlatformFloor(ctx, ox, oy);
 
     // Subtle floor texture grain
     for (let i = 0; i < 1400; i++) {
@@ -212,6 +332,7 @@ export class MatchRenderer {
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.stroke();
+    if (theme === 'underground') paintMetroEmblem(ctx, ox + COURT_W / 2, oy + HOOP_Y);
 
     // Paint Outlines + Free-Throw Circles
     ctx.strokeRect(ox + 20, oy + PAINT_TOP, PAINT_DEPTH, PAINT_BOTTOM - PAINT_TOP);
@@ -226,7 +347,7 @@ export class MatchRenderer {
 
     // LEFT & RIGHT GLOWING 3-POINT ARCS WITH AUTHENTIC STRAIGHT CORNER-3 LINES!
     ctx.save();
-    if (theme === 'neon_rooftop' || theme === 'starlight_dome') {
+    if (theme === 'neon_rooftop' || theme === 'starlight_dome' || theme === 'underground') {
       ctx.shadowColor = pal.arcGlow;
       ctx.shadowBlur = 10;
     }
@@ -262,7 +383,8 @@ export class MatchRenderer {
     const skins = ['#ffdbac', '#f1c27d', '#c68642', '#8d5524'];
     const neutral = ['#334155', '#e2e8f0', '#facc15', '#475569'];
 
-    for (let row = 0; row < 3; row++) {
+    const rows = this.theme === 'underground' ? 2 : 3;
+    for (let row = 0; row < rows; row++) {
       const y = -22 - row * 20;
       for (let x = -40; x <= COURT_W + 40; x += 20) {
         const r = Math.random();
@@ -402,12 +524,12 @@ export class MatchRenderer {
     ctx.drawImage(this.courtCache, -ARENA_MARGIN_X, -ARENA_MARGIN_Y);
 
     // 2. Cheering Pixel Crowd & Scrolling LED Boards
-    const crowdExcite = this.hypeFlashTimer > 0 ? 2.2 : engine.overdriveTimer > 0 ? 1.35 : 0.55;
+    const crowdExcite = this.hypeFlashTimer > 0 ? 2.2 : engine.anyZone ? 1.35 : 0.55;
     this.drawCrowd(ctx, crowdExcite);
-    this.drawLedBoards(ctx, engine.overdriveTimer > 0);
+    this.drawLedBoards(ctx, engine.anyZone);
 
-    // 3. Floor Craters, Pass Beams & Clutch Vectors
-    this.drawFloorOverlays(ctx, engine);
+    // 3. Floor Craters & Pass Beams
+    this.drawFloorOverlays(ctx);
 
     // 4. Depth-Sorted Entities + Side-View Left & Right Hoops!
     this.drawEntitiesAndDualHoops(ctx, engine);
@@ -416,7 +538,7 @@ export class MatchRenderer {
     this.drawVfxWorld(ctx);
 
     // 6. Lighting, Rain & Lightning
-    this.drawLightingAndWeather(ctx, engine.overdriveTimer > 0);
+    this.drawLightingAndWeather(ctx, engine.anyZone);
 
     ctx.restore();
 
@@ -449,6 +571,7 @@ export class MatchRenderer {
 
   private drawLedBoards(ctx: CanvasRenderingContext2D, isOverdrive: boolean): void {
     const y = -11;
+    const station = this.theme === 'underground';
     const bgCol =
       this.hypeFlashTimer > 0
         ? Math.floor(this.time * 14) % 2 === 0
@@ -462,7 +585,7 @@ export class MatchRenderer {
         ? '#fef08a'
         : isOverdrive
           ? '#fde047'
-          : '#38bdf8';
+          : station ? '#ffd580' : '#38bdf8';
 
     ctx.save();
     ctx.beginPath();
@@ -471,13 +594,15 @@ export class MatchRenderer {
 
     ctx.fillStyle = bgCol;
     ctx.fillRect(20, y, COURT_W - 40, 13);
-    ctx.fillStyle = isOverdrive ? '#ff4d2e' : '#1e3a8a';
+    ctx.fillStyle = isOverdrive ? '#ff4d2e' : station ? '#de9a33' : '#1e3a8a';
     ctx.fillRect(20, y, COURT_W - 40, 1);
     ctx.fillRect(20, y + 12, COURT_W - 40, 1);
 
     const tickerText = isOverdrive
       ? '  🔥 ZONE OVERDRIVE ACTIVE!!  ★  HE IS ON FIRE!!  ★  BOOMSHAKALAKA!!  '
-      : '  ★ STREET HOOPS 3v3 ★  BOOMSHAKALAKA!!  ★  100 EXTREME DUNKS  ★  NBA JAM OVERDRIVE  ';
+      : station
+        ? '  >>>  UNDERGROUND  ///  PLATFORM 0  >>>  LAST TRAIN  ///  NEXT STOP : WORLD DOME  '
+        : '  ★ STREET HOOPS 3v3 ★  BOOMSHAKALAKA!!  ★  100 EXTREME DUNKS  ★  NBA JAM OVERDRIVE  ';
     ctx.font = 'bold 8px monospace';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
@@ -491,7 +616,7 @@ export class MatchRenderer {
     ctx.restore();
   }
 
-  private drawFloorOverlays(ctx: CanvasRenderingContext2D, engine: MatchEngine): void {
+  private drawFloorOverlays(ctx: CanvasRenderingContext2D): void {
     // Impact craters under Left / Right hoops!
     for (const side of ['left', 'right'] as const) {
       const dest = this.vfx.getDestruct(side);
@@ -531,36 +656,6 @@ export class MatchRenderer {
       ctx.arc(b.toX, b.toY, 10 + (1 - a) * 16, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
-    }
-
-    if (engine.clutchPrompt) {
-      for (const opt of engine.clutchPrompt.options) {
-        if (!opt.hintVector) continue;
-        const { fromX, fromY, toX, toY } = opt.hintVector;
-        ctx.save();
-        ctx.strokeStyle = opt.color;
-        ctx.lineWidth = 3;
-        ctx.globalAlpha = 0.9;
-        ctx.setLineDash([8, 5]);
-        ctx.beginPath();
-        ctx.moveTo(fromX, fromY);
-        ctx.lineTo(toX, toY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        const mx = (fromX + toX) * 0.5;
-        const my = (fromY + toY) * 0.5;
-        ctx.fillStyle = '#090d16';
-        ctx.fillRect(mx - 10, my - 10, 20, 20);
-        ctx.strokeStyle = opt.color;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(mx - 10, my - 10, 20, 20);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 11px monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(opt.hotkey, mx, my + 1);
-        ctx.restore();
-      }
     }
   }
 
@@ -677,7 +772,7 @@ export class MatchRenderer {
   }
 
   private drawEntitiesAndDualHoops(ctx: CanvasRenderingContext2D, engine: MatchEngine): void {
-    const burningNet = engine.ball.isOnFireBall || engine.overdriveTimer > 0;
+    const burningNet = engine.ball.isOnFireBall || engine.anyZone;
     const redBuzzer = engine.shotClock <= 2.5 || engine.clockSec <= 3 || engine.ball.isBuzzerShot;
 
     type DrawItem = { y: number; draw: () => void };
@@ -749,7 +844,7 @@ export class MatchRenderer {
     const onFire = isPlayerOnFire(p, engine.homeRelics);
     const mood = sharedSpriteBank.resolveMood(p.action, onFire);
     const blueHeat = !onFire && p.streak >= 2;
-    const isOverdrive = p.team === 'home' && engine.overdriveTimer > 0;
+    const isOverdrive = engine.inZone(p.team);
 
     for (const ghost of p.afterimages) {
       ctx.save();
@@ -1361,7 +1456,7 @@ export class MatchRenderer {
   private drawScreenOverlays(ctx: CanvasRenderingContext2D, engine: MatchEngine, W: number, H: number): void {
     const uiScale = Math.min(1, W / 820);
 
-    if (engine.overdriveTimer > 0) {
+    if (engine.anyZone) {
       const pulse = 0.25 + Math.sin(this.time * 14) * 0.1;
       const grad = ctx.createRadialGradient(W / 2, H / 2, W * 0.32, W / 2, H / 2, W * 0.62);
       grad.addColorStop(0, 'rgba(255, 85, 38, 0)');

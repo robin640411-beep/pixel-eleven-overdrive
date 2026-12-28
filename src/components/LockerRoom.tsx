@@ -1,3 +1,4 @@
+import { Rotation } from "./Rotation";
 import React, { useMemo, useState } from 'react';
 import {
   ARCHETYPE_LABEL,
@@ -14,6 +15,7 @@ import type { PlayerData, TacticStyle } from '../game/types';
 import { PortraitCanvas } from './PortraitCanvas';
 
 interface LockerRoomProps {
+  onRotation: (plan:CupRunState["rotation"])=>void;
   run: CupRunState;
   onChangeTactic: (t: TacticStyle) => void;
   onSwapSlot: (
@@ -29,6 +31,7 @@ type SlotRef = { zone: 'starter' | 'bench'; index: number };
 export const LockerRoom: React.FC<LockerRoomProps> = ({
   run,
   onChangeTactic,
+  onRotation,
   onSwapSlot,
   onKickoff,
   onBackTitle,
@@ -275,6 +278,7 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
               })}
             </div>
           </div>
+          <Rotation starters={run.starters} bench={run.bench} kit={run.kit} plan={run.rotation} onChange={onRotation}/>
         </section>
 
         {/* Right: 5-Stat Player Inspector */}

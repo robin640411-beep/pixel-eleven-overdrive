@@ -457,7 +457,7 @@ export const CUP_OPPONENTS: OpponentClub[] = [
     name: '賽博三分雨',
     enName: 'CYBER SPLASHERS',
     subtitle: '霓虹三分 × 鬼魅變向',
-    styleNote: '外線兩位射手手感一熱會狂飆 3 分！適時切「鐵血火鍋陣」壓迫外線！',
+    styleNote: '外線兩位射手手感一熱會狂飆 3 分！用「鐵血火鍋陣」壓迫外線！',
     aceQuote: '「抬頭看這片霓虹夜空——每一顆流星都是我們的空心三分。」',
     tactic: 'splash_three',
     kit: {
@@ -539,7 +539,7 @@ export const CUP_OPPONENTS: OpponentClub[] = [
     name: '銀河絕殺皇朝',
     enName: 'NOVA LEGENDS 3',
     subtitle: '全明星三巨頭 × 絕殺美技',
-    styleNote: '最終決賽！衛冕冠軍三巨頭極易進入 ON FIRE，全力調度子彈時間與 ZONE 捧盃！',
+    styleNote: '最終決賽！衛冕冠軍三巨頭極易進入 ON FIRE，仔細安排輪替，靠搭檔配合捧盃！',
     aceQuote: '「歡迎來到星光巨蛋——讓我們打一場讓全場五萬人尖叫的 3v3 總決賽吧！」',
     tactic: 'iso_hero',
     kit: {

@@ -50,6 +50,7 @@ export type JerseyPattern = 'solid' | 'stripes' | 'trim' | 'sash' | 'flame';
 export type TacticStyle = 'pick_roll' | 'iso_hero' | 'splash_three' | 'lockdown_d';
 
 export type CourtTheme =
+  | 'underground'
   | 'sunset_cage'
   | 'neon_rooftop'
   | 'harbor_storm'
@@ -79,6 +80,7 @@ export interface AppearanceGene {
 }
 
 export interface PlayerData {
+  signature?: { kind: 'dunk' | 'three' | 'pass' | 'cross'; id: number };
   id: string;
   name: string;
   nickname: string;
@@ -267,7 +269,7 @@ export interface CourtPlayerState {
   skillCooldown: number;
   streak: number; // 0..3+ (2=blue heat, 3+=ON FIRE!)
   subBuffTimer: number;
-  clutchBuffTimer: number;
+  bondLevel: number; // Level of the last completed pass to this player, cleared on loss of possession
   dunkTargetX: number;
   dunkTargetY: number;
   dunkStartX: number;
@@ -300,33 +302,6 @@ export interface CourtPlayerState {
   rebounds: number;
   blocks: number;
   steals: number;
-}
-
-export type ClutchOptionId =
-  | 'alley_oop'
-  | 'stepback_3'
-  | 'ankle_iso'
-  | 'rip_steal'
-  | 'close_out'
-  | 'block_party';
-
-export interface ClutchOption {
-  id: ClutchOptionId;
-  hotkey: 'Q' | 'W' | 'E';
-  title: string;
-  subtitle: string;
-  color: string;
-  hintVector?: { fromX: number; fromY: number; toX: number; toY: number };
-}
-
-export interface ClutchPrompt {
-  id: number;
-  mode: 'offense' | 'defense';
-  headline: string;
-  playerName: string;
-  timeRemaining: number;
-  duration: number;
-  options: ClutchOption[];
 }
 
 export interface CutInState {
@@ -394,9 +369,10 @@ export interface MatchStats {
 }
 
 export interface MatchHudState {
+  goalCount?: number;
   phase: MatchPhase;
   clockSec: number; // counts down from 150 to 0
-  shotClock: number; // 12s countdown
+  shotClock: number; // 14s countdown
   isOvertime: boolean;
   targetScore: number;
   offenseTeam: TeamSide;
@@ -412,8 +388,10 @@ export interface MatchHudState {
   homeTactic: TacticStyle;
   awayTactic: TacticStyle;
   speedMultiplier: 1 | 1.5 | 2;
-  autoClutch: boolean;
-  clutchPrompt: ClutchPrompt | null;
+  awayHype: number;
+  awayOverdriveTimer: number;
+  box: PlayerLine[];
+  combos: AssistCombo[];
   commentary: CommentaryLine[];
   homeStarters: Array<{
     id: string;
@@ -434,7 +412,24 @@ export interface MatchHudState {
   winner: TeamSide | null;
 }
 
+export interface PlayerLine {
+  id: string;
+  points: number;
+  assists: number;
+  rebounds: number;
+  blocks: number;
+  steals: number;
+}
+
+export interface AssistCombo {
+  from: string;
+  to: string;
+  count: number;
+}
+
 export interface MatchResult {
+  box?: PlayerLine[];
+  combos?: AssistCombo[];
   winner: TeamSide;
   homeScore: number;
   awayScore: number;

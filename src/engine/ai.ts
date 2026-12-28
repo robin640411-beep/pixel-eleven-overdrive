@@ -33,6 +33,7 @@ export interface BasketballAiContext {
   awayTactic: TacticStyle;
   homeRelics: Set<RelicId>;
   homeOverdrive: boolean;
+  awayOverdrive: boolean;
   onShoot: (
     shooter: CourtPlayerState,
     isThree: boolean,
@@ -55,10 +56,14 @@ export interface BasketballAiContext {
   onReceivePass: (receiver: CourtPlayerState, wasAlleyOop: boolean) => void;
 }
 
+function inZone(team: TeamSide, ctx: Pick<BasketballAiContext, 'homeOverdrive' | 'awayOverdrive'>): boolean {
+  return team === 'home' ? ctx.homeOverdrive : ctx.awayOverdrive;
+}
+
 export function getEffectiveStat(
   p: CourtPlayerState,
   key: 'spd' | 'sht' | 'dnk' | 'pas' | 'def',
-  ctx: Pick<BasketballAiContext, 'homeRelics' | 'homeOverdrive' | 'clockSec' | 'homeScore' | 'awayScore'>,
+  ctx: Pick<BasketballAiContext, 'homeRelics' | 'homeOverdrive' | 'awayOverdrive' | 'clockSec' | 'homeScore' | 'awayScore'>,
 ): number {
   let val = p.data.stats[key];
   const fatigue = 0.85 + 0.15 * (p.stamina / 100);
@@ -69,10 +74,8 @@ export function getEffectiveStat(
   else if (p.streak >= fireThreshold - 1) val *= 1.07;
 
   if (p.subBuffTimer > 0) val *= 1.2;
-  if (p.clutchBuffTimer > 0) {
-    val *= p.team === 'home' && ctx.homeRelics.has('clutch_mamba') ? 1.24 : 1.14;
-  }
-  if (p.team === 'home' && ctx.homeOverdrive) val *= 1.18;
+  if (key === 'dnk') val += p.bondLevel * 4;
+  if (inZone(p.team, ctx)) val *= 1.18;
 
   if (
     p.team === 'home' &&
@@ -141,8 +144,7 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
         const chance =
           (hasChaseSkill ? 0.42 : 0.13) +
           (defStat - 74) * 0.006 +
-          (hasBlockRelic ? 0.16 : 0) +
-          (def.clutchBuffTimer > 0 ? 0.28 : 0);
+          (hasBlockRelic ? 0.16 : 0);
 
         if (Math.random() < chance) {
           if (hasChaseSkill) def.skillCooldown = 20;
@@ -159,13 +161,14 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
     }
   }
 
-  // 3. Step every player
-  for (const p of players) {
+  // Alternate which side updates first with possession. Stop if a steal changes the owner.
+  const first = offenseTeam === 'home' ? 0 : players.length / 2;
+  for (let i = 0; i < players.length; i++) {
+    const p = players[(first + i) % players.length];
     p.animTime += dt;
     if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dt);
     if (p.skillCooldown > 0) p.skillCooldown = Math.max(0, p.skillCooldown - dt);
     if (p.subBuffTimer > 0) p.subBuffTimer = Math.max(0, p.subBuffTimer - dt);
-    if (p.clutchBuffTimer > 0) p.clutchBuffTimer = Math.max(0, p.clutchBuffTimer - dt);
 
     for (let i = p.afterimages.length - 1; i >= 0; i--) {
       p.afterimages[i].alpha -= dt * 3.6;
@@ -241,7 +244,6 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
             (hasChase ? 0.32 : 0.08) +
             (defStat - dnkStat) * 0.004 +
             (hasBlockRelic ? 0.14 : 0) +
-            (blocker.clutchBuffTimer > 0 ? 0.3 : 0) -
             (p.dunkSkill === 'meteor_dunk' ? 0.12 : 0);
 
           blocker.cooldown = 0.9;
@@ -513,6 +515,7 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
       stepOffBallOffense(p, owner, ctx, dt, timeSec);
     } else {
       stepDefenseAI(p, owner, ctx, dt);
+      if (ball.ownerId && ball.ownerId !== owner?.data.id) return;
     }
   }
 }
@@ -541,15 +544,19 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
     }
   }
 
+  // Better passers spot weak-side cuts sooner. Keep the base style from the pregame tactic.
+  const vision = 1 + (getEffectiveStat(p, 'pas', ctx) - 75) * 0.006;
   // Fast-break full-court outlet pass if a teammate is way ahead downcourt!
   if (!inFrontCourt && p.cooldown <= 0) {
     const streaker = mates.find((m) => (m.x - p.x) * dir > 180);
-    if (streaker && Math.random() < dt * 4.5) {
+    if (streaker && Math.random() < dt * 4.5 * vision) {
       p.cooldown = 0.5;
+      const noLook = p.data.skill === 'nolook_dime' && p.skillCooldown <= 0;
+      if (noLook) p.skillCooldown = 20;
       ctx.onPass(
         p,
         streaker,
-        p.data.skill === 'nolook_dime' && p.skillCooldown <= 0 ? 'nolook_dime' : null,
+        noLook ? 'nolook_dime' : null,
         false,
         p.chemistryPartners.includes(streaker.data.id),
       );
@@ -567,7 +574,7 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
     if (distHoop < 175 && !behindArc && (dnk >= 64 || distHoop < 105 || urgentShot)) {
       const canMeteor =
         (p.data.skill === 'meteor_dunk' && p.skillCooldown <= 0) ||
-        (p.team === 'home' && ctx.homeOverdrive && p.skillCooldown < 8);
+        (inZone(p.team, ctx) && p.skillCooldown < 8);
       if (canMeteor) p.skillCooldown = 22;
       ctx.onStartDunk(p, canMeteor ? 'meteor_dunk' : null);
       return;
@@ -582,7 +589,7 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
     );
     const lobChance =
       (p.data.skill === 'sky_alley_oop' ? 0.58 : 0.24) *
-      tacMeta.dunkBias *
+      tacMeta.dunkBias * vision *
       (p.team === 'home' && ctx.homeRelics.has('lob_city_wires') ? 1.5 : 1);
     if (lobTarget && distHoop > 145 && distHoop < 440 && Math.random() < lobChance * dt * 4.6) {
       const useSkill: SkillId | null =
@@ -639,7 +646,7 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
     // 5. SMART PASS to open teammate!
     const passDesire =
       (tactic === 'splash_three' ? 0.65 : tactic === 'iso_hero' ? 0.22 : 0.45) *
-      (nearestDefDist < 42 ? 1.55 : 0.8);
+      (nearestDefDist < 42 ? 1.55 : 0.8) * vision;
     if (Math.random() < passDesire * dt * 3.8) {
       let bestMate: CourtPlayerState | null = null;
       let bestScore = -999;
@@ -759,6 +766,10 @@ function stepOffBallOffense(
   steerTo(p, tx, ty, 1.14, ctx, dt);
 }
 
+function ballInHand(ball: BallState, owner: CourtPlayerState): boolean {
+  return ball.ownerId === owner.data.id && (owner.action === 'dribble' || owner.action === 'idle');
+}
+
 function stepDefenseAI(
   p: CourtPlayerState,
   owner: CourtPlayerState | null,
@@ -779,15 +790,14 @@ function stepDefenseAI(
   const guardingBall = owner && owner.data.id === myMan.data.id;
 
   // Steal swipe check
-  if (guardingBall && owner && p.cooldown <= 0) {
+  if (guardingBall && owner && ballInHand(ctx.ball, owner) && p.cooldown <= 0) {
     const dist = Math.hypot(owner.x - p.x, owner.y - p.y);
     if (dist < 28) {
       const defStat = getEffectiveStat(p, 'def', ctx);
       const spdStat = getEffectiveStat(owner, 'spd', ctx);
       const stealProb =
         (0.05 + Math.max(0, (defStat - spdStat) * 0.003)) *
-        tacMeta.defAggression *
-        (p.clutchBuffTimer > 0 ? 2.4 : 1);
+        tacMeta.defAggression;
       if (Math.random() < stealProb * dt * 2.6) {
         p.action = 'steal_swipe';
         p.actionTimer = 0.28;
@@ -857,10 +867,10 @@ function steerTo(
     p.facingY = ny;
     p.action = 'run';
 
-    const drain = p.team === 'home' && ctx.homeOverdrive ? 0 : 0.38 * speedScale;
+    const drain = inZone(p.team, ctx) ? 0 : 0.38 * speedScale;
     p.stamina = Math.max(25, p.stamina - drain * dt);
 
-    if ((p.team === 'home' && ctx.homeOverdrive) || isPlayerOnFire(p, ctx.homeRelics)) {
+    if (inZone(p.team, ctx) || isPlayerOnFire(p, ctx.homeRelics)) {
       if (Math.random() < 0.28) {
         p.afterimages.push({
           x: p.x,

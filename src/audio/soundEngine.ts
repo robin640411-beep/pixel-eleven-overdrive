@@ -33,6 +33,16 @@ export class SoundEngine {
     }
   }
 
+  dispose(): void {
+    this.stopBgm();
+    this.muted = true;
+    // Closing the context also releases the looping crowd source and its audio buffer.
+    if (this.ctx && this.ctx.state !== 'closed') void this.ctx.close();
+    this.ctx = null;
+    this.crowdFilter = null;
+    this.crowdGain = null;
+  }
+
   toggleMute(): boolean {
     this.setMuted(!this.muted);
     return this.muted;

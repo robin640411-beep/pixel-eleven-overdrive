@@ -768,7 +768,7 @@ export class SpriteBank {
   private cache = new Map<string, PlayerSpriteSet>();
 
   getPlayerSprites(player: PlayerData, kit: TeamKit): PlayerSpriteSet {
-    const key = `${player.id}_${kit.primary}_${kit.secondary}_${kit.pattern}_v2`;
+    const key = `${player.id}_${kit.primary}_${kit.secondary}_${kit.pattern}_${player.appearance.shoes}_${player.appearance.accent}_v3`;
     const existing = this.cache.get(key);
     if (existing) return existing;
 

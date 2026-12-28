@@ -4,127 +4,78 @@ import { EndRunScreen } from './components/EndRunScreen';
 import { LockerRoom } from './components/LockerRoom';
 import { MatchView } from './components/MatchView';
 import { TitleScreen } from './components/TitleScreen';
+import { CareerView } from './components/CareerView';
 import type { MatchConfig } from './engine/matchEngine';
-import {
-  applyMatchFinished,
-  completeDraftSelection,
-  createNewCupRun,
-  getCurrentOpponent,
-  swapSquadSlots,
-  type CupRunState,
-} from './game/runState';
-import type { ClubPreset, MatchResult, PlayerData, RelicId } from './game/types';
+import { CAREER_KEY, clubFor, newCareer, readSave, type Career } from './game/career';
+import { CHAPTERS } from './game/tour';
+import { CUP_OPPONENTS } from './game/data/roster';
+import { applyMatchFinished, completeDraftSelection, createNewCupRun, getCurrentOpponent, swapSquadSlots, type CupRunState } from './game/runState';
+import type { ClubPreset, MatchResult, OpponentClub } from './game/types';
 
 const STORAGE_KEY = 'street_hoops_3v3_championships_v1';
-
 function loadChamps(): number {
-  try {
-    return Number(localStorage.getItem(STORAGE_KEY) ?? '0') || 0;
-  } catch {
-    return 0;
-  }
+  try {return Number(localStorage.getItem(STORAGE_KEY) ?? '0') || 0;}
+  catch {return 0;}
 }
 
 export const App: React.FC = () => {
-  const [run, setRun] = useState<CupRunState | null>(null);
-  const [championships, setChampionships] = useState<number>(() => loadChamps());
+  const [cup,setCup]=useState<CupRunState|null>(null);
+  const [quick,setQuick]=useState<MatchConfig|null>(null);
+  const [championships,setChampionships]=useState(loadChamps);
+  const [save,setSave]=useState(readSave);
+  const [active,setActive]=useState(false);
+  const [failed,setFailed]=useState(false);
 
-  const handleSelectClub = (club: ClubPreset) => {
-    setRun(createNewCupRun(club));
+  const saveCareer=(current:Career,checkpointOnly=false)=>{
+    const titles=(save?.titles??0)+Number(!!current.champion&&!save?.current.champion);
+    const data={titles,current};
+    try{localStorage.setItem(CAREER_KEY,JSON.stringify(data));setFailed(false);}
+    catch{setFailed(true);}
+    if(!checkpointOnly)setSave(data);
   };
-
-  const handleQuickKickoff = (club: ClubPreset) => {
-    const fresh = createNewCupRun(club);
-    setRun({ ...fresh, screen: 'match' });
+  const quickMatch=(team:ClubPreset,opp:OpponentClub,court:OpponentClub)=>{
+    setQuick({homeName:team.name,homeKit:team.kit,homeTactic:team.tactic,homeStarters:team.starters,homeBench:team.bench,
+      awayName:opp.name,awayKit:opp.kit,awayTactic:opp.tactic,awayStarters:opp.starters,homeRelics:[],
+      court:court.court,courtName:court.courtName,weatherLabel:court.weatherLabel});
   };
+  const cupConfig=useMemo<MatchConfig|null>(()=>{
+    if(cup?.screen!=='match')return null;
+    const opp=getCurrentOpponent(cup.currentRound);
+    return {homeName:cup.clubName,homeKit:cup.kit,homeTactic:cup.tactic,homeStarters:cup.starters,homeBench:cup.bench,
+      awayName:opp.name,awayKit:opp.kit,awayTactic:opp.tactic,awayStarters:opp.starters,homeRelics:cup.relics,
+      court:opp.court,courtName:opp.courtName,weatherLabel:opp.weatherLabel,rotation:cup.rotation};
+  },[cup]);
 
-  const matchConfig: MatchConfig | null = useMemo(() => {
-    if (!run || run.screen !== 'match') return null;
-    const opp = getCurrentOpponent(run.currentRound);
-    return {
-      homeName: run.clubName,
-      awayName: opp.name,
-      homeKit: run.kit,
-      awayKit: opp.kit,
-      homeTactic: run.tactic,
-      awayTactic: opp.tactic,
-      homeStarters: run.starters,
-      homeBench: run.bench,
-      awayStarters: opp.starters,
-      homeRelics: run.relics,
-      court: opp.court,
-      courtName: opp.courtName,
-      weatherLabel: opp.weatherLabel,
-    };
-  }, [run]);
-
-  const handleFinishMatch = (result: MatchResult) => {
-    if (!run) return;
-    const next = applyMatchFinished(run, result);
-    if (next.screen === 'champion') {
-      const updated = championships + 1;
-      setChampionships(updated);
-      try {
-        localStorage.setItem(STORAGE_KEY, String(updated));
-      } catch {
-        // ignore storage error
+  if(active&&save)return <CareerView c={save.current} onChange={saveCareer} onExit={()=>setActive(false)} failed={failed}/>;
+  if(quick)return <MatchView config={quick} finishLabel="回到首頁" onAbortToLocker={()=>setQuick(null)} onFinishMatch={()=>setQuick(null)}/>;
+  if(!cup||cup.screen==='title'){
+    const c=save?.current;
+    return <TitleScreen onSelectClub={cl=>setCup(createNewCupRun(cl))} onQuickKickoff={quickMatch}
+      championshipsWon={championships} careerTitles={save?.titles??0}
+      onStartCareer={club=>{saveCareer(newCareer(club,undefined,save?.titles));setActive(true);}}
+      onContinue={()=>setActive(true)}
+      saved={c?{club:clubFor(c).name,chapter:CHAPTERS[c.chapter].name,games:c.log.length,ended:c.phase==='end'}:undefined}/>;
+  }
+  if(cup.screen==='locker')return <LockerRoom run={cup}
+    onChangeTactic={tactic=>setCup({...cup,tactic})}
+    onRotation={rotation=>setCup({...cup,rotation})}
+    onSwapSlot={(from,to)=>setCup({...swapSquadSlots(cup,from,to),rotation:undefined})}
+    onKickoff={()=>setCup({...cup,screen:'match'})} onBackTitle={()=>setCup(null)}/>;
+  if(cupConfig){
+    const finish=(result:MatchResult)=>{
+      const next=applyMatchFinished(cup,result);
+      if(next.screen==='champion'){
+        const wins=championships+1;
+        setChampionships(wins);
+        try {localStorage.setItem(STORAGE_KEY,String(wins));} catch { /* Session count remains visible. */ }
       }
-    }
-    setRun(next);
-  };
-
-  const handleCompleteDraft = (
-    pickedPlayer: PlayerData | null,
-    replaceTarget: { zone: 'starter' | 'bench'; index: number } | null,
-    pickedRelic: RelicId,
-  ) => {
-    if (!run) return;
-    setRun(completeDraftSelection(run, pickedPlayer, replaceTarget, pickedRelic));
-  };
-
-  if (!run || run.screen === 'title') {
-    return (
-      <TitleScreen
-        onSelectClub={handleSelectClub}
-        onQuickKickoff={handleQuickKickoff}
-        championshipsWon={championships}
-      />
-    );
+      setCup(next);
+    };
+    return <MatchView config={cupConfig} onFinishMatch={finish}
+      finishLabel={cup.currentRound===CUP_OPPONENTS.length?'查看本屆戰績':'查看賽後結果'}
+      onAbortToLocker={()=>setCup({...cup,screen:'locker'})}/>;
   }
-
-  if (run.screen === 'locker') {
-    return (
-      <LockerRoom
-        run={run}
-        onChangeTactic={(tactic) => setRun({ ...run, tactic })}
-        onSwapSlot={(from, to) => setRun(swapSquadSlots(run, from, to))}
-        onKickoff={() => setRun({ ...run, screen: 'match' })}
-        onBackTitle={() => setRun(null)}
-      />
-    );
-  }
-
-  if (run.screen === 'match' && matchConfig) {
-    return (
-      <MatchView
-        config={matchConfig}
-        onFinishMatch={handleFinishMatch}
-        onAbortToLocker={() => setRun({ ...run, screen: 'locker' })}
-      />
-    );
-  }
-
-  if (run.screen === 'draft') {
-    return <DraftModal run={run} onCompleteDraft={handleCompleteDraft} />;
-  }
-
-  return (
-    <EndRunScreen
-      run={run}
-      champion={run.screen === 'champion'}
-      onRestart={() => setRun(null)}
-    />
-  );
+  if(cup.screen==='draft')return <DraftModal run={cup} onCompleteDraft={(p,to,r)=>setCup({...completeDraftSelection(cup,p,to,r),rotation:undefined})}/>;
+  return <EndRunScreen run={cup} champion={cup.screen==='champion'} onRestart={()=>setCup(null)}/>;
 };
-
 export default App;

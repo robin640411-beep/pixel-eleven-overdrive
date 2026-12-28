@@ -53,7 +53,7 @@ export const RELICS: Record<RelicId, RelicDef> = {
     icon: '🐍',
     color: '#facc15',
     rarity: 'epic',
-    description: '剩餘 45 秒內或任何一方達 16 分時，全隊投射與扣籃 +22%，子彈時間獎勵翻倍！',
+    description: '剩餘 45 秒內或任一方達 16 分時，全隊投射與扣籃提升 20%，關鍵得分額外氣勢加倍！',
   },
   pick_roll_wall: {
     id: 'pick_roll_wall',

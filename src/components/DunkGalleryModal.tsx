@@ -41,6 +41,7 @@ import { VfxSystem } from '../renderer/vfx';
 
 interface DunkGalleryModalProps {
   onClose: () => void;
+  initialMove?: { kind: 'dunk' | 'three' | 'cross' | 'pass'; id: number };
 }
 
 type MoveCategory = 'dunk' | 'crossover' | 'three' | 'pass';
@@ -52,13 +53,32 @@ const TIER_COLORS: Record<DunkTier, { label: string; color: string }> = {
   mythic: { label: 'MYTHIC 神話', color: '#facc15' },
 };
 
-export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose }) => {
-  const [category, setCategory] = useState<MoveCategory>('dunk');
+export const DunkGalleryModal: React.FC<DunkGalleryModalProps> = ({ onClose, initialMove }) => {
+  const [category, setCategory] = useState<MoveCategory>(() => {
+    if (!initialMove) return 'dunk';
+    return initialMove.kind === 'cross' ? 'crossover' : initialMove.kind;
+  });
   const [filter, setFilter] = useState<'all' | DunkTier>('all');
-  const [selectedDunk, setSelectedDunk] = useState<DunkMoveDef>(DUNK_CATALOG[99]);
-  const [selectedCross, setSelectedCross] = useState<CrossoverMoveDef>(CROSSOVER_CATALOG[39]);
-  const [selectedThree, setSelectedThree] = useState<ThreeMoveDef>(THREE_CATALOG[29]);
-  const [selectedPass, setSelectedPass] = useState<PassMoveDef>(PASS_CATALOG[19]);
+  const [selectedDunk, setSelectedDunk] = useState<DunkMoveDef>(() =>
+    initialMove?.kind === 'dunk'
+      ? (DUNK_CATALOG[initialMove.id - 1] ?? DUNK_CATALOG[99])
+      : DUNK_CATALOG[99],
+  );
+  const [selectedCross, setSelectedCross] = useState<CrossoverMoveDef>(() =>
+    initialMove?.kind === 'cross'
+      ? (CROSSOVER_CATALOG[initialMove.id - 1] ?? CROSSOVER_CATALOG[39])
+      : CROSSOVER_CATALOG[39],
+  );
+  const [selectedThree, setSelectedThree] = useState<ThreeMoveDef>(() =>
+    initialMove?.kind === 'three'
+      ? (THREE_CATALOG[initialMove.id - 1] ?? THREE_CATALOG[29])
+      : THREE_CATALOG[29],
+  );
+  const [selectedPass, setSelectedPass] = useState<PassMoveDef>(() =>
+    initialMove?.kind === 'pass'
+      ? (PASS_CATALOG[initialMove.id - 1] ?? PASS_CATALOG[19])
+      : PASS_CATALOG[19],
+  );
   const [replayNonce, setReplayNonce] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 

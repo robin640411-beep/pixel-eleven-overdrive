@@ -1,0 +1,247 @@
+/* The four-game cup keeps its existing controls and draft screens. */
+.screen-shell:is(.locker-screen, .draft-screen, .end-screen) {
+  --gold: #ffad42;
+  --cyan: #57e6bf;
+  --text-dim: #b9bbd5;
+  --border-px: #414563;
+  color: #fff8e7;
+  padding-inline: max(14px, env(safe-area-inset-left)) max(14px, env(safe-area-inset-right));
+}
+:is(.locker-screen, .draft-screen, .end-screen) .px-panel {
+  border-width: 1px;
+  border-radius: 0;
+  box-shadow: 0 5px #06091c;
+  background: linear-gradient(142deg, #202440, #10152c 72%);
+}
+:is(.locker-screen, .draft-screen, .end-screen) button {
+  font-family: inherit;
+  touch-action: manipulation;
+}
+:is(.locker-screen, .draft-screen, .end-screen) button:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+}
+:is(.locker-screen, .draft-screen, .end-screen) .px-btn-gold {
+  border: none;
+  border-radius: 0;
+  background: linear-gradient(115deg, #ffcb60, #ffa139);
+  color: #171020;
+  box-shadow: inset 0 3px #ffe892, inset 0 -4px #c14e21;
+  min-height: 45px;
+}
+:is(.locker-screen, .draft-screen) .px-btn-mini {
+  border: 1px solid #575b82;
+  background: #161934;
+  border-radius: 0;
+  min-height: 38px;
+  padding: 5px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* Club and the draw */
+.locker-screen .locker-topbar {
+  background: #13162d;
+  border-top: 3px solid var(--gold);
+  padding: 11px 14px;
+}
+.locker-screen .club-en { color: var(--gold); font-size: 9px; margin-bottom: 4px; }
+.locker-screen .locker-club-name { font-weight: 900; }
+.locker-screen .bracket-node {
+  padding: 8px 10px;
+  border-width: 0 0 3px;
+  font-size: 13px;
+}
+.locker-screen .bracket-node.current { color: var(--gold); background: #54342988; }
+.locker-screen .bracket-node:not(.current) .bracket-round { color: inherit; }
+.locker-screen .bracket-node.done { border-color: var(--cyan); }
+.locker-screen .panel-eyebrow, .end-screen .panel-eyebrow {
+  font: 800 13px 'Noto Sans TC', system-ui, sans-serif;
+  color: var(--cyan);
+}
+.locker-screen .opp-ace-row { border: none; padding: 12px; }
+.locker-screen .scout-tip {
+  background: #20575150;
+  color: #b2f8e4;
+  line-height: 1.7;
+  font-size: 13px;
+}
+.locker-screen :is(.opp-quote, .opp-stadium-meta, .muted-note, .inspector-bio) {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.locker-screen .inspector-name { font-size: 18px; line-height: 1.25; }
+.locker-screen .stat-row, .locker-screen .relic-chip p { font-size: 12px; }
+.locker-screen .skill-en { line-height: 1.5; }
+.locker-screen .inspector-skill-box { border-width: 0 0 0 3px; }
+.locker-screen .inspector-skill-box p { font-size: 13px; line-height: 1.6; }
+
+/* Court, tactics and planned rotation */
+.locker-screen .toolbar-label { color: #eeeef9; font-size: 13px; }
+.locker-screen .chem-counter { color: var(--gold); }
+.locker-screen .swap-banner {
+  padding: 7px 10px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  background: #57e6bf1a;
+  color: var(--cyan);
+}
+.locker-screen .halfcourt-board {
+  aspect-ratio: auto;
+  height: clamp(252px, 36vh, 342px);
+  border: 2px solid #f7be83;
+  border-radius: 0;
+  background:
+    repeating-linear-gradient(90deg, #501c2a33 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, #c25e40 0 48px, #b7503a 48px 96px);
+  box-shadow: inset 0 0 40px #661d39;
+}
+.locker-screen .hc-paint { width: 30%; left: 35%; background: #7f283c; }
+.locker-screen .hc-hoop { border-color: #f9bf74; }
+.locker-screen .pitch-node {
+  border-color: #503c53;
+  background: #12142c;
+  border-radius: 0;
+  box-shadow: 0 3px #1a0d25;
+}
+.locker-screen .pitch-node.inspected { border-color: var(--cyan); }
+.locker-screen :is(.pitch-node, .bench-card).selected {
+  border-color: var(--gold);
+  background: #482a2a;
+  box-shadow: 0 0 0 2px #f4a52d70;
+}
+.locker-screen .node-name { font-size: 12px; }
+.locker-screen .node-ovr { font-size: 12px; }
+.locker-screen .tactic-row { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; }
+.locker-screen .tactic-row .toolbar-label { grid-column: 1 / -1; }
+.locker-screen .tactic-pill {
+  min-width: 0;
+  padding: 7px 2px;
+  font-size: 14px;
+  background: #0e1329;
+  border-radius: 0;
+  border: 1px solid #454667;
+  min-height: 44px;
+  justify-content: center;
+}
+.locker-screen .tactic-pill.active {
+  box-shadow: inset 0 -3px var(--tac-color);
+  border-color: var(--tac-color);
+  background: color-mix(in srgb, var(--tac-color) 20%, #0e1329);
+}
+.locker-screen .bench-label { font-size: 13px; color: #eeeef9; }
+:is(.locker-screen, .draft-screen) .bench-card { padding: 8px; border: 1px solid #454667; background: #101329; }
+:is(.locker-screen, .draft-screen) .bench-card-info { font-size: 14px; }
+:is(.locker-screen, .draft-screen) .bench-card-info span { font-size: 12px; }
+.locker-screen .rotation-setting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  border-top: 1px solid #343955;
+  padding-top: 10px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.locker-screen .rotation-setting label { display: contents; }
+.locker-screen .rotation-setting select {
+  color-scheme: dark;
+  background: #171d36;
+  border: 1px solid #505773;
+  border-radius: 0;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  padding: 8px;
+  min-height: 38px;
+  flex: 1;
+}
+
+/* Draft and results */
+.draft-screen .px-tag { color: var(--gold); border: none; padding: 8px 14px; }
+.draft-screen .px-btn-ghost { color: var(--cyan); border-color: var(--cyan); border-width: 1px; min-height: 46px; }
+.draft-screen .draft-card.legend { border-color: var(--gold); background: linear-gradient(150deg, #412841, #141932 70%); }
+.draft-screen .draft-card { border-width: 2px 1px 1px; line-height: 1.5; }
+.draft-screen .draft-card:hover { box-shadow: 0 4px var(--gold); }
+.draft-screen .draft-card .stat-row { font-size: 12px; }
+.draft-screen .replace-picker > div:first-child { gap: 10px; }
+.end-screen .px-panel { border-top-width: 4px; }
+
+@media (max-width: 1100px) {
+  .locker-screen .locker-topbar { gap: 10px; }
+  .locker-screen .cup-bracket-strip { gap: 4px; }
+  .locker-screen .bracket-node { padding: 6px; }
+}
+@media (min-width: 760px) and (max-width: 1040px) {
+  .locker-screen .locker-main-grid { grid-template-columns: minmax(0, 1fr) minmax(254px, 32%); }
+  .locker-screen .pitch-board-panel { grid-row: span 2; }
+  .locker-screen .tactic-pill small { display: none; }
+  .locker-screen .locker-col-left { gap: 12px; }
+  .locker-screen .scout-panel { padding: 12px; }
+  .locker-screen .halfcourt-board { height: clamp(260px, 38vw, 350px); }
+}
+@media (max-width: 1020px) {
+  .locker-screen .locker-topbar { display: grid; grid-template-columns: 1fr auto; }
+  .locker-screen .cup-bracket-strip { grid-row: 2; grid-column: 1 / -1; }
+  .locker-screen .bracket-node { flex: 1; justify-content: center; }
+  .locker-screen .kickoff-btn { width: auto; padding: 10px 14px; font-size: 14px; }
+  .draft-screen .draft-grid { grid-template-columns: 1fr; margin: 0 auto; width: min(100%, 510px); }
+  .draft-screen .replace-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 759px) {
+  .screen-shell:is(.locker-screen, .draft-screen, .end-screen) {
+    padding-inline: max(9px, env(safe-area-inset-left)) max(9px, env(safe-area-inset-right));
+  }
+  .locker-screen .locker-topbar { padding: 9px; gap: 8px; top: env(safe-area-inset-top, 0); }
+  .locker-screen .locker-club-id { gap: 8px; }
+  .locker-screen .locker-club-name { font-size: 16px; }
+  .locker-screen .club-en { display: none; }
+  .locker-screen .cup-bracket-strip { padding: 0; }
+  .locker-screen .bracket-node:not(.current) .bracket-name { display: none; }
+  .locker-screen .bracket-node.current { flex: 2; }
+  .locker-screen .bracket-round { font-size: 9px; }
+  .locker-screen .bracket-node { font-size: 12px; white-space: nowrap; }
+  .locker-screen .pitch-board-panel { padding: 10px; }
+  .locker-screen .halfcourt-board { height: 235px; }
+  .locker-screen .pitch-node.bball-node { width: clamp(76px, 25%, 96px); padding: 4px 0; }
+  .locker-screen .pitch-node.bball-node .node-role { font: 10px ui-monospace, monospace; }
+  .locker-screen .tactic-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .locker-screen .tactic-pill { padding-block: 6px; }
+  .locker-screen .tactic-pill small { display: none; }
+  .locker-screen .bench-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .locker-screen .bench-card { gap: 6px; }
+  .locker-screen .bench-card .pixel-portrait { width: 34px !important; height: 34px !important; }
+  .locker-screen .rotation-setting { display: grid; grid-template-columns: 1fr; }
+  .locker-screen .rotation-setting:has(> select) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .locker-screen .rotation-setting select { font-size: 16px; min-height: 44px; width: 100%; padding: 6px; }
+  .locker-screen .rotation-setting label select { grid-row: 2; }
+  .draft-screen .draft-header h1 { font-size: 20px !important; text-wrap: balance; }
+  .draft-screen .draft-card { gap: 7px; padding: 12px; }
+  .draft-screen .replace-picker { padding: 10px; }
+  .draft-screen .replace-grid .bench-card { padding: 5px; }
+  .draft-screen .replace-grid .bench-card-info { overflow-wrap: anywhere; }
+  .end-screen > .px-panel { padding: 18px 10px !important; }
+  .end-screen .px-panel > h1 { font-size: 24px !important; text-wrap: balance; }
+  .end-screen .px-panel > div:has(canvas) { gap: 6px !important; }
+  .end-screen .px-panel > div:has(canvas) > div { min-width: 0 !important; width: 31%; padding: 6px !important; overflow-wrap: anywhere; }
+  .end-screen .px-panel > div:has(.panel-eyebrow) > div:last-child > div { flex-direction: column; gap: 4px; }
+}
+@media (max-width: 390px) {
+  .locker-screen .kickoff-btn { padding-inline: 8px; font-size: 13px; }
+  .locker-screen .px-btn-mini { padding: 4px 7px; }
+  .locker-screen .bracket-node { padding: 5px 3px; }
+  .locker-screen .pitch-node.bball-node .node-role { font-size: 9px; }
+  .locker-screen .rotation-setting { display: flex; }
+  .locker-screen .rotation-setting label { display: flex; flex: 1 1 100%; flex-direction: column; align-items: stretch; width: 100%; gap: 6px; }
+  .draft-screen .replace-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 355px) {
+  .locker-screen .locker-club-id { gap: 5px; }
+  .locker-screen .locker-club-name { font-size: 14px; }
+  .locker-screen .kickoff-btn { padding-inline: 6px; font-size: 12px; }
+  .locker-screen .bench-card { padding-inline: 5px; }
+  .locker-screen .bench-card-info span { font-size: 11px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .locker-screen .locker-topbar { position: static; }
+}

@@ -29,6 +29,7 @@ export interface RunHistoryEntry {
 }
 
 export interface CupRunState {
+  rotation?: {inId:string; outId:string};
   screen: ScreenMode;
   clubId: string;
   clubName: string;

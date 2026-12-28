@@ -1,7 +1,7 @@
 {
   "name": "熱血街球監督：絕殺3v3 | STREET HOOPS 3v3: OVERDRIVE",
   "short_name": "熱血街球3v3",
-  "description": "半場 3v3 像素熱血籃球經理：實體擋拆、腳踝終結、空中接力暴扣、ON FIRE 燃燒火焰與 Roguelike 街頭爭霸盃。",
+  "description": "全場 3v3 像素籃球，培養自己的球隊，在五個街區見證搭檔成長。",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#070b16",
