@@ -16,7 +16,7 @@ function mockWin(): MatchResult {
     awayScore: 16,
     wentOvertime: false,
     mvpPlayerId: 'bd_wg',
-    mvpName: '流川焰',
+    mvpName: '阿布「熔岩」',
     stats: {
       homeFgMade: 9,
       homeFgAtt: 14,
@@ -35,13 +35,15 @@ function mockWin(): MatchResult {
       awaySkillsUsed: 3,
       homeCounters: 4,
       awayCounters: 1,
+      homeDuoCombos: 2,
+      awayDuoCombos: 0,
       clutchSuccesses: 2,
     },
     highlights: [],
   };
 }
 
-describe('3v3 Roguelike Street Cup State & Triangle Chemistry', () => {
+describe('3v3 Roguelike Street Cup State (Passives + Innate Star Scaling)', () => {
   it('computes triangle chemistry links for all starter squads', () => {
     for (const club of STARTER_CLUBS) {
       const links = computeChemistryLinks(club.starters);
@@ -49,10 +51,11 @@ describe('3v3 Roguelike Street Cup State & Triangle Chemistry', () => {
     }
   });
 
-  it('progresses cleanly across 4 streetball courts to Dome Championship', () => {
+  it('progresses cleanly across 4 courts, scaling Innate stars 1 -> 2 -> 3 and awakening passives', () => {
     let run = createNewCupRun(STARTER_CLUBS[0]);
     expect(run.starters.length).toBe(3);
     expect(run.bench.length).toBe(2);
+    expect(run.starters.every((p) => p.innateStars === 1)).toBe(true);
 
     const prev0 = run.starters[0].id;
     const prevB = run.bench[0].id;
@@ -64,18 +67,20 @@ describe('3v3 Roguelike Street Cup State & Triangle Chemistry', () => {
       run = applyMatchFinished(run, mockWin());
       expect(run.screen).toBe('draft');
       expect(run.draftCandidates.length).toBe(3);
-      expect(run.relicCandidates.length).toBe(3);
-      for (const rel of run.relicCandidates) expect(run.relics.includes(rel)).toBe(false);
+      expect(run.passiveCandidates.length).toBe(3);
 
       run = completeDraftSelection(
         run,
         run.draftCandidates[0],
         { zone: 'starter', index: 2 },
-        run.relicCandidates[0],
+        run.passiveCandidates[0],
       );
       expect(run.screen).toBe('locker');
       expect(run.currentRound).toBe(r + 1);
-      expect(run.relics.length).toBe(r);
+      expect(run.starters.every((p) => (p.passives?.length ?? 0) >= 1)).toBe(true);
+      if (run.currentRound === 4) {
+        expect(run.starters.every((p) => p.innateStars === 3)).toBe(true);
+      }
     }
 
     run = applyMatchFinished(run, mockWin());

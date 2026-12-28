@@ -195,6 +195,22 @@
 .cv-skill-offers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
 
 .cv-tactic-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.cv-tactic-grid.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cv-loot-banner{padding:10px 12px;background:linear-gradient(90deg,#1a363c,#2b2242);border-left:4px solid var(--gold);display:flex;flex-direction:column;gap:3px}
+.cv-loot-preview-bar{padding:9px 12px;background:#132638;border:1px solid #3c5d7a;border-left:3px solid var(--mint);display:flex;flex-direction:column;gap:2px;font-size:13px}
+.cv-loot-preview-bar b{color:var(--gold)}
+.cv-star-pill{font-size:10px;font-weight:900;padding:1px 5px;background:#0e152c;border:1px solid var(--gold);white-space:nowrap}
+.cv-innate-card{padding:12px;background:linear-gradient(135deg,#181f3f,#0e152b 70%);border:2px solid var(--gold);display:flex;flex-direction:column;gap:6px}
+.cv-innate-eyebrow{font-size:11px;font-weight:900;letter-spacing:.04em}
+.cv-innate-stars{font-size:14px;color:var(--gold);letter-spacing:2px}
+.cv-innate-active{color:#fef3c7!important;font-weight:700}
+.cv-innate-tiers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:2px}
+.cv-innate-tier{padding:6px 7px;background:#0b1124;border:1px dashed #343d63;font-size:11px;color:#8e99bf;display:flex;flex-direction:column;gap:2px}
+.cv-innate-tier.unlocked{border-style:solid;border-color:var(--gold);color:#eef2ff;background:#1a1d38}
+.cv-innate-tier b{font-size:10.5px;color:var(--gold)}
+.cv-passive-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:7px}
+.cv-passive-card{padding:8px 10px;background:#101730;border:1px solid #44507a;border-left-width:3px;display:flex;flex-direction:column;gap:3px}
+.cv-passive-card b{font-size:13px}
 .cv-tactic-card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:9px 10px;background:#1c223e;border:1px solid #41496b;text-align:left}
 .cv-tactic-card b{font-size:13.5px}
 .cv-tactic-card small{font-size:11px}
@@ -354,7 +370,8 @@
   .cv-lane-info.away{align-items:flex-start;text-align:left}
   .cv-lane-top.away{justify-content:flex-start}
   .cv-lane-verdict{width:100%}
-  .cv-skill-slots{grid-template-columns:1fr}
+  .cv-skill-slots,.cv-innate-tiers{grid-template-columns:1fr}
+  .cv-tactic-grid.cols-3{grid-template-columns:1fr}
   .cv-matchup-vs{text-align:center;font-size:14px}
   .cv-two,.cv-gear-grid,.cv-rest-grid,.cv-two-info{grid-template-columns:1fr}
   .cv-goal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}

@@ -1,4 +1,5 @@
 import { isPlayerOnFire } from '../engine/ai';
+import { evaluateBlockChoreography, getBlockById } from '../engine/blockCatalog';
 import {
   ARC_RADIUS,
   ARENA_MARGIN_X,
@@ -19,7 +20,9 @@ import {
 } from '../engine/constants';
 import { evaluateCrossoverChoreography, getCrossoverById } from '../engine/crossoverCatalog';
 import { evaluateDunkChoreography, getDunkById } from '../engine/dunkCatalog';
+import { getDuoById } from '../engine/duoCatalog';
 import { evaluatePasserPose, getPassById } from '../engine/passCatalog';
+import { evaluateStealChoreography, getStealById } from '../engine/stealCatalog';
 import { evaluateThreeShooterPose, getThreeById } from '../engine/threeCatalog';
 import type { EngineVisualEvent, MatchEngine } from '../engine/matchEngine';
 import type { HoopSpringState } from '../engine/physics';
@@ -435,8 +438,16 @@ export class MatchRenderer {
           this.vfx.spawnRimClang(ev.hoopSide);
           break;
         case 'block_swat':
-          this.vfx.spawnBlockSwat(ev.x, ev.y, ev.isSkill);
-          this.hypeFlashTimer = 0.9;
+          this.vfx.spawnBlockSwat(
+            ev.x,
+            ev.y,
+            ev.isSkill,
+            ev.moveCode,
+            ev.moveName,
+            ev.trailColor,
+            ev.accentColor,
+          );
+          this.hypeFlashTimer = 0.95;
           break;
         case 'ankle_broken':
           this.vfx.spawnAnkleBreak(
@@ -465,7 +476,19 @@ export class MatchRenderer {
           );
           break;
         case 'steal':
-          this.vfx.spawnCallout(ev.x, ev.y - 34, '💨 STEAL!', '#22d3ee');
+          this.vfx.spawnStealBurst(
+            ev.x,
+            ev.y,
+            ev.moveCode,
+            ev.moveName,
+            ev.trailColor,
+            ev.accentColor,
+          );
+          break;
+        case 'duo_combo':
+          this.vfx.spawnDuoCombo(ev.x, ev.y, ev.label, ev.color, ev.accentColor);
+          this.camera.addTrauma(0.45);
+          this.hypeFlashTimer = 1.45;
           break;
         case 'skill_counter':
           this.vfx.spawnSkillCounter(ev.x, ev.y, ev.label, ev.color);
@@ -845,7 +868,7 @@ export class MatchRenderer {
     const sprites = sharedSpriteBank.getPlayerSprites(p.data, kit);
     const pose = sharedSpriteBank.resolvePose(p.action, p.animTime);
     const isCarrier = engine.ball.ownerId === p.data.id;
-    const onFire = isPlayerOnFire(p, engine.homeRelics);
+    const onFire = isPlayerOnFire(p);
     const mood = sharedSpriteBank.resolveMood(p.action, onFire);
     const blueHeat = !onFire && p.streak >= 2;
     const isOverdrive = engine.inZone(p.team);
@@ -1052,6 +1075,117 @@ export class MatchRenderer {
         ctx.arc(p.x + p.facingX * 12, p.y - p.z * 0.72 - 18, 18, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
+      }
+    } else if (p.activeStealId !== null) {
+      const sDef = getStealById(p.activeStealId);
+      moveAuraColor = sDef.trailColor;
+      const sPose = evaluateStealChoreography(sDef, p.stealProgress, p.facingX >= 0 ? 1 : -1);
+      showWindVortex = sPose.showVortex;
+      if (sPose.showClone) {
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+        this.drawCharacterAt(
+          ctx,
+          sprites,
+          'crossover',
+          'hype',
+          p.x - p.facingX * 22,
+          p.y - 6,
+          p.z,
+          p.facingX,
+          p.data.appearance.heightScale,
+          p.animTime,
+          sDef.accentColor,
+        );
+        ctx.restore();
+      }
+      if (sPose.showMagnetBeam) {
+        ctx.save();
+        ctx.strokeStyle = sDef.trailColor;
+        ctx.shadowColor = sDef.accentColor;
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - p.z * 0.72 - 16);
+        ctx.lineTo(engine.ball.x, engine.ball.y - engine.ball.z * 0.72);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    } else if (p.activeBlockId !== null) {
+      const bDef = getBlockById(p.activeBlockId);
+      moveAuraColor = bDef.trailColor;
+      const bPose = evaluateBlockChoreography(bDef, p.blockProgress, p.facingX >= 0 ? 1 : -1);
+      showWindVortex = bPose.showVortex;
+      if (bPose.showClone) {
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+        this.drawCharacterAt(
+          ctx,
+          sprites,
+          'block',
+          'hype',
+          p.x - p.facingX * 18,
+          p.y,
+          p.z * 0.85,
+          p.facingX,
+          p.data.appearance.heightScale,
+          p.animTime,
+          bDef.accentColor,
+        );
+        ctx.restore();
+      }
+      if (bPose.showShockRing) {
+        ctx.save();
+        ctx.strokeStyle = bDef.accentColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y - p.z * 0.72 - 22, 26, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (bPose.showLightning) {
+        ctx.save();
+        ctx.strokeStyle = '#fef08a';
+        ctx.shadowColor = '#facc15';
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - p.z * 0.72 - 72);
+        ctx.lineTo(p.x + 8, p.y - p.z * 0.72 - 42);
+        ctx.lineTo(p.x - 6, p.y - p.z * 0.72 - 18);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Golden Bond Tether Beam connecting Duo Combo teammates!
+    if (p.activeDuoId !== null) {
+      const duo = getDuoById(p.activeDuoId);
+      moveAuraColor = duo.trailColor;
+      if (p.duoRole === 'lead' && p.duoPartnerId) {
+        const partner = engine.players.find((pl) => pl.data.id === p.duoPartnerId);
+        if (partner) {
+          ctx.save();
+          ctx.strokeStyle = duo.accentColor;
+          ctx.shadowColor = duo.trailColor;
+          ctx.shadowBlur = 14;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y - p.z * 0.72 - 20);
+          ctx.lineTo(partner.x, partner.y - partner.z * 0.72 - 20);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y - p.z * 0.72 - 20);
+          ctx.lineTo(partner.x, partner.y - partner.z * 0.72 - 20);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
       }
     }
 
@@ -1496,8 +1630,9 @@ export class MatchRenderer {
       ctx.globalAlpha = 1;
 
       const sprites = sharedSpriteBank.getPlayerSprites(ci.player, ci.kit);
-      const pSize = Math.round(98 * uiScale);
-      const pxX = -W * 0.37 - (1 - slideIn) * 200 * uiScale;
+      const isDuo = Boolean(ci.partner);
+      const pSize = Math.round((isDuo ? 84 : 98) * uiScale);
+      const pxX = -W * (isDuo ? 0.42 : 0.37) - (1 - slideIn) * 200 * uiScale;
       ctx.fillStyle = ci.color;
       ctx.fillRect(pxX - 4, -pSize / 2 - 4, pSize + 8, pSize + 8);
       ctx.imageSmoothingEnabled = false;
@@ -1511,7 +1646,33 @@ export class MatchRenderer {
         pSize * (30 / 48),
       );
 
-      const textX = pxX + pSize + Math.round(20 * uiScale);
+      let textX = pxX + pSize + Math.round(20 * uiScale);
+      if (ci.partner) {
+        const p2X = pxX + pSize + Math.round(14 * uiScale);
+        const p2Sprites = sharedSpriteBank.getPlayerSprites(ci.partner, ci.kit);
+        ctx.fillStyle = ci.accent;
+        ctx.fillRect(p2X - 4, -pSize / 2 - 4, pSize + 8, pSize + 8);
+        ctx.drawImage(p2Sprites.portrait, p2X, -pSize / 2, pSize, pSize);
+        ctx.drawImage(
+          p2Sprites.heads.hype,
+          p2X + pSize * (8 / 48),
+          -pSize / 2 + pSize * (4 / 48),
+          pSize * (32 / 48),
+          pSize * (30 / 48),
+        );
+        // Glowing × link badge between portraits
+        const midX = pxX + pSize + Math.round(7 * uiScale);
+        ctx.fillStyle = '#090d16';
+        ctx.beginPath();
+        ctx.arc(midX, 0, Math.max(10, Math.round(14 * uiScale)), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#facc15';
+        ctx.textAlign = 'center';
+        ctx.font = `900 ${Math.max(12, Math.round(16 * uiScale))}px "Press Start 2P", monospace`;
+        ctx.fillText('×', midX, Math.round(6 * uiScale));
+        textX = p2X + pSize + Math.round(18 * uiScale);
+      }
+
       ctx.textAlign = 'left';
       ctx.fillStyle = ci.accent;
       ctx.font = `bold ${Math.max(9, Math.round(12 * uiScale))}px "Press Start 2P", monospace`;
@@ -1519,14 +1680,17 @@ export class MatchRenderer {
 
       ctx.lineWidth = Math.max(4, Math.round(6 * uiScale));
       ctx.strokeStyle = '#050814';
-      ctx.font = `900 ${Math.max(22, Math.round(36 * uiScale))}px "Noto Sans TC", sans-serif`;
+      ctx.font = `900 ${Math.max(20, Math.round((isDuo ? 30 : 36) * uiScale))}px "Noto Sans TC", sans-serif`;
       ctx.strokeText(ci.skillName, textX, 17 * uiScale);
       ctx.fillStyle = '#ffffff';
       ctx.fillText(ci.skillName, textX, 17 * uiScale);
 
       ctx.font = `bold ${Math.max(11, Math.round(13 * uiScale))}px "Noto Sans TC", sans-serif`;
       ctx.fillStyle = ci.color;
-      ctx.fillText(`#${ci.player.appearance.number} ${ci.player.name} "${ci.player.nickname}"`, textX, 38 * uiScale);
+      const subLine = ci.partner
+        ? `🤝 #${ci.player.appearance.number} ${ci.player.name} × #${ci.partner.appearance.number} ${ci.partner.name}`
+        : `#${ci.player.appearance.number} ${ci.player.name} "${ci.player.nickname}"`;
+      ctx.fillText(subLine, textX, 38 * uiScale);
       ctx.restore();
     }
 
@@ -1535,15 +1699,17 @@ export class MatchRenderer {
       const teamColor = sb.scoringTeam === 'home' ? this.homeKit.primary : this.awayKit.primary;
       const pop = Math.min(1, (sb.duration - sb.timer) * 6);
       const headline =
-        sb.playType === 'ALLEY-OOP'
-          ? 'ALLEY-OOP!!'
-          : sb.playType === 'DUNK'
-            ? 'SLAM DUNK!!'
-            : sb.playType === 'BUZZER'
-              ? 'BUZZER!!'
-              : sb.pointsAdded === 3
-                ? 'SPLASH +3!!'
-                : 'BUCKET +2!';
+        sb.playType === 'DUO'
+          ? 'DUO COMBO!!'
+          : sb.playType === 'ALLEY-OOP'
+            ? 'ALLEY-OOP!!'
+            : sb.playType === 'DUNK'
+              ? 'SLAM DUNK!!'
+              : sb.playType === 'BUZZER'
+                ? 'BUZZER!!'
+                : sb.pointsAdded === 3
+                  ? 'SPLASH +3!!'
+                  : 'BUCKET +2!';
 
       ctx.save();
       ctx.translate(W / 2, H * 0.44);

@@ -1,5 +1,6 @@
 import React from 'react';
-import { RELICS } from '../game/data/relics';
+import { getPlayerInnate, starLabel } from '../game/data/innates';
+import { PASSIVE_SKILLS } from '../game/data/passives';
 import type { CupRunState } from '../game/runState';
 import { PortraitCanvas } from './PortraitCanvas';
 
@@ -10,6 +11,8 @@ interface EndRunScreenProps {
 }
 
 export const EndRunScreen: React.FC<EndRunScreenProps> = ({ run, champion, onRestart }) => {
+  const uniquePassives = Array.from(new Set(run.starters.flatMap((p) => p.passives ?? [])));
+
   return (
     <div className="screen-shell end-screen">
       <div
@@ -37,8 +40,8 @@ export const EndRunScreen: React.FC<EndRunScreenProps> = ({ run, champion, onRes
         </h1>
         <p style={{ color: '#cbd5e1', margin: '0 0 18px', fontSize: 14 }}>
           {champion
-            ? '全場沸騰起立致敬！你的黃金三巨頭用最華麗的暴扣與三分雨捧起了 3v3 冠軍金盃！'
-            : '籃球永遠有下一場絕殺！調整你的鐵三角陣容與戰術流派，再戰街頭之巔！'}
+            ? '全場沸騰起立致敬！你的黃金三巨頭用專屬天生技與雙人合體絕殺捧起了 3v3 冠軍金盃！'
+            : '籃球永遠有下一場絕殺！調整你的鐵三角陣容、特技互剋與被動搭配，再戰街頭之巔！'}
         </p>
 
         {/* Starting 3 Hall of Fame */}
@@ -51,25 +54,31 @@ export const EndRunScreen: React.FC<EndRunScreenProps> = ({ run, champion, onRes
             marginBottom: 18,
           }}
         >
-          {run.starters.map((p) => (
-            <div
-              key={p.id}
-              style={{
-                background: 'rgba(7,11,22,0.8)',
-                border: '2px solid #2c3e6b',
-                padding: 10,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 4,
-                minWidth: 105,
-              }}
-            >
-              <PortraitCanvas player={p} kit={run.kit} size={58} />
-              <strong style={{ fontSize: 13 }}>{p.name}</strong>
-              <small style={{ fontSize: 11, color: '#facc15' }}>{p.role}・{p.nickname}</small>
-            </div>
-          ))}
+          {run.starters.map((p) => {
+            const inn = getPlayerInnate(p);
+            const stars = p.innateStars ?? 1;
+            return (
+              <div
+                key={p.id}
+                style={{
+                  background: 'rgba(7,11,22,0.8)',
+                  border: `2px solid ${inn.color}`,
+                  padding: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 4,
+                  minWidth: 118,
+                }}
+              >
+                <PortraitCanvas player={p} kit={run.kit} size={58} />
+                <strong style={{ fontSize: 13 }}>{p.name}</strong>
+                <small style={{ fontSize: 11, color: '#facc15' }}>
+                  {inn.icon} {inn.name} {starLabel(stars)}
+                </small>
+              </div>
+            );
+          })}
         </div>
 
         {/* Cup History */}
@@ -102,10 +111,10 @@ export const EndRunScreen: React.FC<EndRunScreenProps> = ({ run, champion, onRes
           </div>
         </div>
 
-        {run.relics.length > 0 && (
-          <div style={{ marginBottom: 18, fontSize: 13, color: '#fde68a' }}>
-            裝備徽章：
-            {run.relics.map((rid) => `${RELICS[rid].icon}${RELICS[rid].name}`).join(' ・ ')}
+        {uniquePassives.length > 0 && (
+          <div style={{ marginBottom: 18, fontSize: 13, color: '#64efc4' }}>
+            覺醒被動技：
+            {uniquePassives.map((pid) => `${PASSIVE_SKILLS[pid].icon}${PASSIVE_SKILLS[pid].name}`).join(' ・ ')}
           </div>
         )}
 

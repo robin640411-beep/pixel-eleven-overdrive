@@ -3,6 +3,7 @@ import { SoundEngine } from '../audio/soundEngine';
 import { HOOP_Y, LEFT_HOOP_X, RIGHT_HOOP_X, SIM_DT } from '../engine/constants';
 import { MatchEngine, type MatchConfig } from '../engine/matchEngine';
 import { evaluateMatchupAdvantage, SKILL_META, STYLE_META } from '../game/data/formations';
+import { starLabel } from '../game/data/innates';
 import type { MatchHudState, MatchResult, SkillStyle, TeamSide } from '../game/types';
 import { MatchRenderer } from '../renderer/matchRenderer';
 import { PortraitCanvas } from './PortraitCanvas';
@@ -153,6 +154,9 @@ function BoxScore({ config, hud }: { config: MatchConfig; hud: MatchHudState }) 
           </span>
           <span>
             互剋 <b style={{ color: '#66efbf' }}>{hud.stats.homeCounters}</b>
+          </span>
+          <span>
+            雙人 <b style={{ color: '#facc15' }}>{hud.stats.homeDuoCombos}</b>
           </span>
         </div>
       </section>
@@ -388,7 +392,9 @@ export function MatchView({
                           return (
                             <div key={hp.id} className="watch-matchup-row">
                               <span className="watch-mu-player">
-                                <b>{hp.name}</b>
+                                <b>
+                                  {hp.name} <em style={{ color: '#facc15', fontStyle: 'normal', fontSize: 10 }}>{starLabel(hp.innateStars)}</em>
+                                </b>
                                 <small>
                                   {hp.skills.map((s) => `${STYLE_META[SKILL_META[s].style].icon}${SKILL_META[s].name.slice(0, 2)}`).join(' ')}
                                 </small>
@@ -399,7 +405,9 @@ export function MatchView({
                                 {adv.score > 0 ? '🟢 剋制' : adv.score < 0 ? '🔴 被剋' : '⚖️ 均勢'}
                               </span>
                               <span className="watch-mu-player away">
-                                <b>{ap.name}</b>
+                                <b>
+                                  {ap.name} <em style={{ color: '#facc15', fontStyle: 'normal', fontSize: 10 }}>{starLabel(ap.innateStars)}</em>
+                                </b>
                                 <small>
                                   {ap.skills.map((s) => `${STYLE_META[SKILL_META[s].style].icon}${SKILL_META[s].name.slice(0, 2)}`).join(' ')}
                                 </small>
@@ -442,7 +450,7 @@ export function MatchView({
           {hud &&
             (end ? (
               <button className="watch-next" onClick={() => result.current && onFinishMatch(result.current)}>
-                {finishLabel ?? (won ? '查看賽後獎勵 →' : '查看本屆戰績 →')}
+                {finishLabel ?? (won ? '查看成長與勝場戰利品 →' : '查看賽後成長 →')}
               </button>
             ) : (
               <>

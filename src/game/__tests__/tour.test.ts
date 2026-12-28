@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getEquippedSkills, getPlayerOverall } from '../data/formations';
+import { getPlayerInnate } from '../data/innates';
 import { CUP_OPPONENTS, DRAFT_POOL, STARTER_CLUBS } from '../data/roster';
 import { CHAPTERS, EVENT_CARDS } from '../tour';
 import type { OpponentClub } from '../types';
@@ -27,7 +28,6 @@ describe('30-Game 5-District Career Tour Roster', () => {
         expect(club.starters.map((p) => p.role)).toEqual(['PG', 'WING', 'BIG']);
         expect(new Set(club.starters.map((p) => p.appearance.number)).size).toBe(3);
         if (club !== boss) expect(teamRating(club)).toBeLessThan(teamRating(boss));
-        // Progressive multi-skill enemy scaling: Chapter 3 has >= 2 skills, Chapter 5 has 3 skills!
         if (chapterIdx === 2) {
           expect(club.starters.every((p) => getEquippedSkills(p).length >= 2)).toBe(true);
         }
@@ -38,11 +38,10 @@ describe('30-Game 5-District Career Tour Roster', () => {
     }
   });
 
-  it('keeps all 30 opponent teams and all characters distinct with 100% Chinese transliterated names', () => {
+  it('keeps all 30 opponent teams and all 117 characters distinct with Chinese names and unique Innate Talents', () => {
     const clubs = CHAPTERS.flatMap((c) => [...c.opponents, c.boss]);
     expect(new Set(clubs.map((c) => c.name)).size).toBe(30);
 
-    // Note: STARTER_CLUBS bench overlaps intentionally with DRAFT_POOL so Career (3-player start) can recruit them!
     const uniqueRoster = [
       ...STARTER_CLUBS.flatMap((c) => c.starters),
       ...DRAFT_POOL,
@@ -50,6 +49,7 @@ describe('30-Game 5-District Career Tour Roster', () => {
     ];
     expect(new Set(uniqueRoster.map((p) => p.id)).size).toBe(uniqueRoster.length);
     expect(new Set(uniqueRoster.map((p) => p.name)).size).toBe(uniqueRoster.length);
+    expect(new Set(uniqueRoster.map((p) => getPlayerInnate(p).name)).size).toBe(uniqueRoster.length);
 
     for (const p of uniqueRoster) {
       expect(p.name).not.toMatch(/[A-Za-z]/);
@@ -70,9 +70,9 @@ describe('30-Game 5-District Career Tour Roster', () => {
   });
 });
 
-describe('Street encounters', () => {
-  it('offers 18 distinct street events covering every effect', () => {
-    expect(EVENT_CARDS).toHaveLength(18);
+describe('32 Street Encounters (Money-Free, 7 Effects)', () => {
+  it('offers 32 distinct street events covering all 7 non-money effects', () => {
+    expect(EVENT_CARDS).toHaveLength(32);
     expect(new Set(EVENT_CARDS.map((card) => card.title)).size).toBe(EVENT_CARDS.length);
     for (const { choices } of EVENT_CARDS) {
       expect(choices).toHaveLength(2);
@@ -80,6 +80,14 @@ describe('Street encounters', () => {
       expect(choices.every((c) => c.label && c.desc)).toBe(true);
     }
     const effects = EVENT_CARDS.flatMap((card) => card.choices.map((c) => c.effect));
-    expect([...new Set(effects)].sort()).toEqual(['bond', 'cash', 'fans', 'rest', 'skill', 'train']);
+    expect([...new Set(effects)].sort()).toEqual([
+      'bond',
+      'fans',
+      'gear',
+      'passive',
+      'rest',
+      'skill',
+      'train',
+    ]);
   });
 });

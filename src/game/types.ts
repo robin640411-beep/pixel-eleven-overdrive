@@ -22,6 +22,66 @@ export type SkillId =
   | 'sky_alley_oop'
   | 'euro_phantom';
 
+export type PassiveSkillId =
+  | 'iron_lungs'
+  | 'soul_partner'
+  | 'sixth_microwave'
+  | 'counter_master'
+  | 'quick_fire'
+  | 'clutch_mamba'
+  | 'splash_radar'
+  | 'lob_springs'
+  | 'ankle_reaper'
+  | 'block_party'
+  | 'pickpocket_ace'
+  | 'board_beast'
+  | 'zone_reactor'
+  | 'buzzer_ice'
+  | 'pass_maestro'
+  | 'duo_catalyst'
+  | 'rim_intimidation'
+  | 'fastbreak_turbo';
+
+export interface PassiveSkillDef {
+  id: PassiveSkillId;
+  name: string;
+  enName: string;
+  icon: string;
+  color: string;
+  category: 'offense' | 'defense' | 'team' | 'growth';
+  description: string;
+}
+
+export type InnateEffectKey =
+  | 'first_step_burst'
+  | 'sky_fire_dunk'
+  | 'fortress_putback'
+  | 'deep_nova_range'
+  | 'laser_quick_catch'
+  | 'court_vision_web'
+  | 'viper_venom_cross'
+  | 'mamba_clutch_zone'
+  | 'diesel_rim_wreck'
+  | 'pickpocket_ghost'
+  | 'swat_dominion'
+  | 'alley_architect'
+  | 'euro_illusion'
+  | 'iron_stamina_wall'
+  | 'glass_vacuum'
+  | 'duo_resonance';
+
+export interface InnateTalent {
+  id: string;
+  name: string;
+  kind: 'active' | 'passive';
+  effect: InnateEffectKey;
+  color: string;
+  icon: string;
+  desc1: string; // ★☆☆ Lv.1-2
+  desc2: string; // ★★☆ Lv.3-5
+  desc3: string; // ★★★ Lv.6+
+}
+
 export type Archetype =
   | 'slasher'
   | 'sharpshooter'
@@ -110,11 +170,11 @@ export type CourtTheme =
 export type TeamSide = 'home' | 'away';
 
 export interface PlayerStats {
-  spd: number; // 速度/運球 1-99
-  sht: number; // 投射/三分 1-99
-  dnk: number; // 扣籃/終結 1-99
-  pas: number; // 組織/傳球 1-99
-  def: number; // 防守/火鍋 1-99
+  spd: number;
+  sht: number;
+  dnk: number;
+  pas: number;
+  def: number;
 }
 
 export interface AppearanceGene {
@@ -123,14 +183,16 @@ export interface AppearanceGene {
   hairStyle: HairStyle;
   headgear?: HeadgearId;
   eyewear?: EyewearId;
-  accent: string; // headband/hat/sleeve/visor color
+  accent: string;
   shoes: string;
   number: number;
-  heightScale: number; // 0.94 (PG) .. 1.16 (BIG)
+  heightScale: number;
   gender?: 'male' | 'female';
   build?: BodyBuild;
   faceTrait?: FaceTrait;
 }
+
+export type SignatureMoveKind = 'dunk' | 'three' | 'pass' | 'cross' | 'steal' | 'block';
 
 export interface PlayerData {
   id: string;
@@ -140,13 +202,15 @@ export interface PlayerData {
   archetype: Archetype;
   stats: PlayerStats;
   skill: SkillId; // Primary / initial signature skill
-  skills?: SkillId[]; // Up to 3 equipped skills active in match!
-  learnableSkills?: SkillId[]; // Optional custom personal learnable pool
-  signature?: { kind: 'dunk' | 'three' | 'pass' | 'cross'; id: number };
+  skills?: SkillId[]; // Up to 3 equipped counter skills active in match!
+  learnableSkills?: SkillId[];
+  passives?: PassiveSkillId[]; // Up to 3 personal passive skills!
+  innate?: InnateTalent; // Unique personal talent (1★ -> 2★ -> 3★)!
+  innateStars?: 1 | 2 | 3; // Active star tier in match
+  signature?: { kind: SignatureMoveKind; id: number };
   appearance: AppearanceGene;
   rarity: 'core' | 'star' | 'legend';
   bio: string;
-  counterBonus?: boolean;
 }
 
 export interface SkillMeta {
@@ -176,12 +240,12 @@ export interface ClubPreset {
   badgeColor: string;
   badgeAccent: string;
   kit: TeamKit;
-  starters: PlayerData[]; // length 3: [PG, WING, BIG]
-  bench: PlayerData[]; // used for 4-game Cup quick mode; Career starts with 3 starters only!
+  starters: PlayerData[];
+  bench: PlayerData[];
 }
 
 export interface OpponentClub {
-  round: number; // 1..6
+  round: number;
   stageName: string;
   court: CourtTheme;
   courtName: string;
@@ -192,32 +256,8 @@ export interface OpponentClub {
   styleNote: string;
   aceQuote: string;
   kit: TeamKit;
-  starters: PlayerData[]; // length 3
+  starters: PlayerData[];
   bench: PlayerData[];
-}
-
-export type RelicId =
-  | 'nba_jam_fire'
-  | 'lob_city_wires'
-  | 'splash_brothers'
-  | 'ankle_reaper'
-  | 'block_party'
-  | 'clutch_mamba'
-  | 'pick_roll_wall'
-  | 'glass_cleaner'
-  | 'zone_capacitor'
-  | 'bench_microwave'
-  | 'triangle_gold'
-  | 'buzzer_aura';
-
-export interface RelicDef {
-  id: RelicId;
-  name: string;
-  enName: string;
-  icon: string;
-  color: string;
-  rarity: 'rare' | 'epic';
-  description: string;
 }
 
 export interface ChemistryLink {
@@ -306,8 +346,11 @@ export interface Afterimage {
 export interface CourtPlayerState {
   data: PlayerData;
   team: TeamSide;
-  slotIndex: number; // 0=PG, 1=WING, 2=BIG
-  equippedSkills: SkillId[]; // Up to 3 active skills on court!
+  slotIndex: number;
+  equippedSkills: SkillId[];
+  passives: PassiveSkillId[];
+  innate: InnateTalent;
+  innateStars: 1 | 2 | 3;
   x: number;
   y: number;
   z: number;
@@ -316,13 +359,14 @@ export interface CourtPlayerState {
   vz: number;
   facingX: number;
   facingY: number;
-  stamina: number; // 0..100
+  stamina: number;
   action: PlayerAction;
   actionTimer: number;
   animTime: number;
   cooldown: number;
   skillCooldown: number;
-  streak: number; // 0..3+ (2=blue heat, 3+=ON FIRE!)
+  innateCooldown: number;
+  streak: number;
   subBuffTimer: number;
   bondLevel: number;
   dunkTargetX: number;
@@ -349,6 +393,20 @@ export interface CourtPlayerState {
   threeOriginY: number;
   activePassReleaseId: number | null;
   passReleaseProgress: number;
+  activeStealId: number | null;
+  stealProgress: number;
+  stealOriginX: number;
+  stealOriginY: number;
+  activeBlockId: number | null;
+  blockProgress: number;
+  blockOriginX: number;
+  blockOriginY: number;
+  activeDuoId: number | null;
+  duoProgress: number;
+  duoPartnerId: string | null;
+  duoRole: 'lead' | 'partner' | null;
+  duoStartX: number;
+  duoStartY: number;
   chemistryPartners: string[];
   afterimages: Afterimage[];
   points: number;
@@ -361,6 +419,7 @@ export interface CourtPlayerState {
 export interface CutInState {
   active: boolean;
   player: PlayerData;
+  partner?: PlayerData;
   team: TeamSide;
   kit: TeamKit;
   skillName: string;
@@ -377,7 +436,7 @@ export interface ScoreBannerState {
   scorerName: string;
   scorerNickname: string;
   pointsAdded: 2 | 3;
-  playType: 'DUNK' | 'ALLEY-OOP' | 'THREE' | 'SWISH' | 'BUZZER';
+  playType: 'DUNK' | 'ALLEY-OOP' | 'THREE' | 'SWISH' | 'BUZZER' | 'DUO';
   skillUsed?: string;
   dunkCode?: string;
   dunkName?: string;
@@ -421,6 +480,8 @@ export interface MatchStats {
   awaySkillsUsed: number;
   homeCounters: number;
   awayCounters: number;
+  homeDuoCombos: number;
+  awayDuoCombos: number;
   clutchSuccesses: number;
 }
 
@@ -456,12 +517,17 @@ export interface MatchHudState {
     streak: number;
     subBuff: boolean;
     skills: SkillId[];
+    innateName: string;
+    innateStars: 1 | 2 | 3;
+    passives: PassiveSkillId[];
   }>;
   awayStarters: Array<{
     id: string;
     name: string;
     role: PlayerRole;
     skills: SkillId[];
+    innateName: string;
+    innateStars: 1 | 2 | 3;
   }>;
   homeBench: PlayerData[];
   subsUsed: number;

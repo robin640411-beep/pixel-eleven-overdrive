@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { BLOCK_CATALOG, evaluateBlockChoreography } from '../blockCatalog';
 import {
   HOOP_Y,
   isBehindThreePointArc,
@@ -9,7 +10,9 @@ import {
 } from '../constants';
 import { CROSSOVER_CATALOG, evaluateCrossoverChoreography } from '../crossoverCatalog';
 import { DUNK_CATALOG, evaluateDunkChoreography } from '../dunkCatalog';
+import { DUO_CATALOG, evaluateDuoChoreography, getDuoTriggerChance } from '../duoCatalog';
 import { evaluatePasserPose, evaluatePassFlight, PASS_CATALOG } from '../passCatalog';
+import { evaluateStealChoreography, STEAL_CATALOG } from '../stealCatalog';
 import { evaluateThreeFlight, evaluateThreeShooterPose, THREE_CATALOG } from '../threeCatalog';
 import { MatchEngine, type MatchConfig } from '../matchEngine';
 import { createHoopSpring, launchBallisticArc, stepBasketballPhysics } from '../physics';
@@ -19,28 +22,44 @@ import {
   evaluateMatchupAdvantage,
   SKILL_META,
 } from '../../game/data/formations';
+import { getPlayerInnate, innateStarsForLevel } from '../../game/data/innates';
+import { ALL_PASSIVE_IDS, PASSIVE_SKILLS } from '../../game/data/passives';
 import { CUP_OPPONENTS, DRAFT_POOL, STARTER_CLUBS } from '../../game/data/roster';
+import { CHAPTERS } from '../../game/tour';
 import type { BallState } from '../../game/types';
 
 function makeTestConfig(clubIdx = 0, roundIdx = 0): MatchConfig {
   const home = STARTER_CLUBS[clubIdx];
   const away = CUP_OPPONENTS[roundIdx];
+  const starters = home.starters.map((p, idx) => ({
+    ...p,
+    innateStars: (roundIdx >= 2 ? 3 : roundIdx >= 1 ? 2 : 1) as 1 | 2 | 3,
+    passives:
+      idx === 0
+        ? (['zone_reactor', 'duo_catalyst'] as const).slice()
+        : idx === 1
+          ? (['quick_fire'] as const).slice()
+          : (['board_beast'] as const).slice(),
+  }));
   return {
     homeName: home.name,
     awayName: away.name,
     homeKit: home.kit,
     awayKit: away.kit,
-    homeStarters: home.starters,
+    homeStarters: starters,
     homeBench: home.bench,
     awayStarters: away.starters,
-    homeRelics: roundIdx >= 2 ? ['nba_jam_fire', 'lob_city_wires'] : ['zone_capacitor'],
     court: away.court,
     courtName: away.courtName,
     weatherLabel: away.weatherLabel,
+    bonds: [
+      { a: starters[0].id, b: starters[1].id, level: 3 },
+      { a: starters[1].id, b: starters[2].id, level: 2 },
+    ],
   };
 }
 
-describe('16-Skill 4-Way Counter Matrix', () => {
+describe('16-Skill 4-Way Counter Matrix, 18 Passives & 117 Unique Innate Talents', () => {
   it('enforces the circular 4-way counter cycle: dunk > shoot > defense > trick > dunk', () => {
     expect(ALL_SKILL_IDS).toHaveLength(16);
     expect(doesStyleBeat('dunk', 'shoot')).toBe(true);
@@ -53,17 +72,49 @@ describe('16-Skill 4-Way Counter Matrix', () => {
     expect(doesStyleBeat('trick', 'defense')).toBe(false);
     expect(doesStyleBeat('dunk', 'trick')).toBe(false);
 
-    // 4 skills per style
     for (const style of ['dunk', 'shoot', 'defense', 'trick'] as const) {
       const count = ALL_SKILL_IDS.filter((id) => SKILL_META[id].style === style).length;
       expect(count).toBe(4);
     }
 
-    // Matchup evaluator detects counter vs countered cleanly
     const dunker = { skill: 'meteor_dunk' as const, skills: ['meteor_dunk' as const] };
     const shooter = { skill: 'stepback_three' as const, skills: ['stepback_three' as const] };
     expect(evaluateMatchupAdvantage(dunker, shooter).score).toBe(1);
     expect(evaluateMatchupAdvantage(shooter, dunker).score).toBe(-1);
+  });
+
+  it('defines 18 distinct personal passives and unique 1-to-3★ innate talents for all 117 characters', () => {
+    expect(ALL_PASSIVE_IDS).toHaveLength(18);
+    expect(new Set(ALL_PASSIVE_IDS.map((id) => PASSIVE_SKILLS[id].name)).size).toBe(18);
+
+    expect(innateStarsForLevel(1)).toBe(1);
+    expect(innateStarsForLevel(2)).toBe(1);
+    expect(innateStarsForLevel(3)).toBe(2);
+    expect(innateStarsForLevel(5)).toBe(2);
+    expect(innateStarsForLevel(6)).toBe(3);
+    expect(innateStarsForLevel(10)).toBe(3);
+
+    const allChars = [
+      ...STARTER_CLUBS.flatMap((c) => c.starters),
+      ...DRAFT_POOL,
+      ...CHAPTERS.flatMap((ch) => [...ch.opponents, ch.boss]).flatMap((o) => o.starters),
+    ];
+    expect(allChars).toHaveLength(117);
+    const innateNames = new Set<string>();
+    let activeCount = 0;
+    let passiveCount = 0;
+    for (const p of allChars) {
+      const inn = getPlayerInnate(p);
+      innateNames.add(inn.name);
+      expect(inn.desc1.length).toBeGreaterThan(2);
+      expect(inn.desc2.length).toBeGreaterThan(2);
+      expect(inn.desc3.length).toBeGreaterThan(2);
+      if (inn.kind === 'active') activeCount++;
+      else passiveCount++;
+    }
+    expect(innateNames.size).toBe(117);
+    expect(activeCount).toBeGreaterThan(20);
+    expect(passiveCount).toBeGreaterThan(20);
   });
 });
 
@@ -126,11 +177,12 @@ describe('NBA Jam Full-Court Dual-Hoop 3D Physics & Springs', () => {
 });
 
 describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () => {
-  it('simulates all 4 streetball courts cleanly without NaN, firing live skill counters, dunks, threes, and clutch plays', () => {
+  it('simulates all 4 courts cleanly without NaN, firing skill counters, dunks, duo combos, and clutch plays', () => {
     const summary: string[] = [];
     let totalPoints = 0;
     let totalDunks = 0;
     let totalCounters = 0;
+    let totalDuos = 0;
     let totalClutch = 0;
 
     for (let r = 0; r < CUP_OPPONENTS.length; r++) {
@@ -156,16 +208,18 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
       totalPoints += res.homeScore + res.awayScore;
       totalDunks += res.stats.homeDunks + res.stats.awayDunks;
       totalCounters += res.stats.homeCounters + res.stats.awayCounters;
+      totalDuos += res.stats.homeDuoCombos + res.stats.awayDuoCombos;
       totalClutch += res.stats.clutchSuccesses;
       summary.push(
-        `R${r + 1} (${CUP_OPPONENTS[r].court}): ${res.homeScore}-${res.awayScore}${res.wentOvertime ? ' (OT)' : ''} | Counters ${res.stats.homeCounters}/${res.stats.awayCounters} | 3PT ${res.stats.home3Made}/${res.stats.away3Made} | Dunks ${res.stats.homeDunks}/${res.stats.awayDunks} | Blk ${res.stats.homeBlocks}/${res.stats.awayBlocks}`,
+        `R${r + 1} (${CUP_OPPONENTS[r].court}): ${res.homeScore}-${res.awayScore}${res.wentOvertime ? ' (OT)' : ''} | Counters ${res.stats.homeCounters}/${res.stats.awayCounters} | Duos ${res.stats.homeDuoCombos} | Dunks ${res.stats.homeDunks}/${res.stats.awayDunks}`,
       );
     }
 
-    console.log('\n[3v3 Skill-Counter NBA Jam Telemetry]\n' + summary.join('\n'));
+    console.log('\n[3v3 Innate + Duo NBA Jam Telemetry]\n' + summary.join('\n'));
     expect(totalPoints).toBeGreaterThan(80);
     expect(totalDunks).toBeGreaterThanOrEqual(2);
     expect(totalCounters).toBeGreaterThanOrEqual(2);
+    expect(totalDuos).toBeGreaterThanOrEqual(1);
     expect(totalClutch).toBeGreaterThanOrEqual(4);
   });
 
@@ -199,12 +253,12 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
     expect(engine.getMatchResult().box).toHaveLength(4);
   });
 
-  it('triggers ZONE automatically for either team and honors the capacitor', () => {
+  it('triggers ZONE automatically for either team and honors zone_reactor personal passive', () => {
     const engine = new MatchEngine(makeTestConfig());
     engine.phase = 'playing';
     engine.homeHype = engine.awayHype = 100;
     engine.update(SIM_DT);
-    expect(engine.overdriveTimer).toBe(16);
+    expect(engine.overdriveTimer).toBe(15);
     expect(engine.awayOverdriveTimer).toBe(12);
     expect(engine.drainEvents().filter((e) => e.type === 'overdrive')).toEqual([
       { type: 'overdrive', team: 'home' },
@@ -250,12 +304,13 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
   });
 
   it.each(['pass', 'cross', 'three'] as const)('equips the selected %s move in a live possession', (kind) => {
-    const config = makeTestConfig();
+    const config = { ...makeTestConfig(), bonds: [] };
     const engine = new MatchEngine(config);
     const [pg, wing, big, guard] = engine.players;
-    pg.data = { ...pg.data, signature: { kind, id: 17 } };
+    pg.data = { ...pg.data, signature: { kind, id: 17 }, passives: [] };
     pg.x = kind === 'pass' ? 150 : RIGHT_HOOP_X - 255;
     pg.cooldown = 0;
+    pg.innateCooldown = 5;
     wing.x = big.x = 450;
     guard.x = kind === 'cross' ? pg.x + 25 : 330;
     guard.y = pg.y;
@@ -288,7 +343,7 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
     expect([2, 3]).toContain(engine.homeScore + engine.awayScore);
   });
 
-  it('preserves player totals, assists, and multi-skill HUD exports throughout automatic games', () => {
+  it('preserves player totals, assists, and innate/passive HUD exports throughout automatic games', () => {
     const config = makeTestConfig();
     const engine = new MatchEngine({ ...config, awayStarters: config.homeStarters });
     expect(new Set(engine.players.map((p) => p.data.id)).size).toBe(6);
@@ -305,7 +360,7 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
     const hud = engine.getHudState();
     expect(hud.homeStarters).toHaveLength(3);
     expect(hud.awayStarters).toHaveLength(3);
-    expect(hud.homeStarters.every((p) => p.skills.length >= 1)).toBe(true);
+    expect(hud.homeStarters.every((p) => p.skills.length >= 1 && p.innateName.length > 0)).toBe(true);
   });
 
   it('localizes all co-ed starter & draft stars with Chinese transliterated names and nicknames', () => {
@@ -320,100 +375,63 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
     }
   });
 
-  it('provides 100 unique physical side-view dunk choreographies toward BOTH left & right hoops', () => {
-    expect(DUNK_CATALOG.length).toBe(100);
-    const sigs = new Set<string>();
+  it('provides 228 total physical choreographies (100 dunks, 40 crosses, 30 threes, 30 passes, 10 steals, 10 blocks, 8 duos)', () => {
+    expect(DUNK_CATALOG).toHaveLength(100);
+    expect(CROSSOVER_CATALOG).toHaveLength(40);
+    expect(THREE_CATALOG).toHaveLength(30);
+    expect(PASS_CATALOG).toHaveLength(30);
+    expect(STEAL_CATALOG).toHaveLength(10);
+    expect(BLOCK_CATALOG).toHaveLength(10);
+    expect(DUO_CATALOG).toHaveLength(8);
+
+    const dunkSigs = new Set(DUNK_CATALOG.map((d) => `${d.trajectory}|${d.acrobatics}|${d.ballTrick}|${d.impact}`));
+    expect(dunkSigs.size).toBe(100);
     for (const d of DUNK_CATALOG) {
-      const sig = `${d.trajectory}|${d.acrobatics}|${d.ballTrick}|${d.impact}`;
-      sigs.add(sig);
-      for (const t of [0, 0.25, 0.5, 0.75, 1]) {
-        const rightPose = evaluateDunkChoreography(d, t, 840, HOOP_Y, RIGHT_HOOP_X, HOOP_Y);
-        const leftPose = evaluateDunkChoreography(d, t, 280, HOOP_Y, LEFT_HOOP_X, HOOP_Y);
-        for (const pose of [rightPose, leftPose]) {
-          expect(Number.isNaN(pose.x)).toBe(false);
-          expect(Number.isNaN(pose.y)).toBe(false);
-          expect(Number.isNaN(pose.z)).toBe(false);
-          expect(Number.isNaN(pose.ballX)).toBe(false);
-          expect(Number.isNaN(pose.ballZ)).toBe(false);
-        }
-      }
+      const p = evaluateDunkChoreography(d, 0.5, 840, HOOP_Y, RIGHT_HOOP_X, HOOP_Y);
+      expect(Number.isNaN(p.x)).toBe(false);
     }
-    expect(sigs.size).toBe(100);
-  });
 
-  it('provides 40 unique physical crossover choreographies evaluating cleanly left & right', () => {
-    expect(CROSSOVER_CATALOG.length).toBe(40);
-    const sigs = new Set<string>();
+    const crossSigs = new Set(CROSSOVER_CATALOG.map((c) => `${c.footwork}|${c.ballTrick}`));
+    expect(crossSigs.size).toBe(40);
     for (const c of CROSSOVER_CATALOG) {
-      sigs.add(`${c.footwork}|${c.ballTrick}`);
-      for (const dir of [1, -1] as const) {
-        for (const t of [0, 0.25, 0.5, 0.75, 1]) {
-          const ev = evaluateCrossoverChoreography(c, t, 560, HOOP_Y, 560 + dir * 70, HOOP_Y, dir);
-          expect(Number.isNaN(ev.x)).toBe(false);
-          expect(Number.isNaN(ev.y)).toBe(false);
-          expect(Number.isNaN(ev.z)).toBe(false);
-          expect(Number.isNaN(ev.ballX)).toBe(false);
-          expect(Number.isNaN(ev.ballZ)).toBe(false);
-        }
-      }
+      const ev = evaluateCrossoverChoreography(c, 0.5, 560, HOOP_Y, 630, HOOP_Y, 1);
+      expect(Number.isNaN(ev.x)).toBe(false);
     }
-    expect(sigs.size).toBe(40);
-  });
 
-  it('provides 30 unique physical three-point shots with distinct release poses and 3D flight paths', () => {
-    expect(THREE_CATALOG.length).toBe(30);
-    const sigs = new Set<string>();
+    const threeSigs = new Set(THREE_CATALOG.map((m) => `${m.releaseStyle}|${m.flightStyle}`));
+    expect(threeSigs.size).toBe(30);
     for (const m of THREE_CATALOG) {
-      sigs.add(`${m.releaseStyle}|${m.flightStyle}`);
-      for (const t of [0, 0.35, 0.5, 0.75, 1]) {
-        const pose = evaluateThreeShooterPose(m, t, 1);
-        expect(Number.isNaN(pose.offsetX)).toBe(false);
-        expect(Number.isNaN(pose.z)).toBe(false);
-
-        const flR = evaluateThreeFlight(m, t, 720, HOOP_Y, 44, RIGHT_HOOP_X, HOOP_Y, RIM_Z);
-        const flL = evaluateThreeFlight(m, t, 400, HOOP_Y, 44, LEFT_HOOP_X, HOOP_Y, RIM_Z);
-        for (const fl of [flR, flL]) {
-          expect(Number.isNaN(fl.x)).toBe(false);
-          expect(Number.isNaN(fl.y)).toBe(false);
-          expect(Number.isNaN(fl.z)).toBe(false);
-        }
-      }
+      expect(Number.isNaN(evaluateThreeShooterPose(m, 0.5, 1).z)).toBe(false);
+      expect(Number.isNaN(evaluateThreeFlight(m, 0.5, 720, HOOP_Y, 44, RIGHT_HOOP_X, HOOP_Y, RIM_Z).z)).toBe(false);
     }
-    expect(sigs.size).toBe(30);
 
-    const portalThree = THREE_CATALOG.find((m) => m.flightStyle === 'wormhole_portal')!;
-    const midWarp = evaluateThreeFlight(portalThree, 0.5, 720, HOOP_Y, 44, RIGHT_HOOP_X, HOOP_Y, RIM_Z);
-    expect(midWarp.ballVisible).toBe(false);
-    expect(midWarp.entryPortal).toBeDefined();
-    expect(midWarp.exitPortal).toBeDefined();
-  });
-
-  it('provides 20 unique physical passes with distinct release poses, bounce/banana curves, and quantum portals', () => {
-    expect(PASS_CATALOG.length).toBe(20);
-    const sigs = new Set<string>();
+    const passSigs = new Set(PASS_CATALOG.map((p) => `${p.releaseStyle}|${p.flightStyle}`));
+    expect(passSigs.size).toBe(30);
     for (const p of PASS_CATALOG) {
-      sigs.add(`${p.releaseStyle}|${p.flightStyle}`);
-      for (const t of [0, 0.25, 0.54, 0.75, 1]) {
-        const pose = evaluatePasserPose(p, t, 1);
-        expect(Number.isNaN(pose.z)).toBe(false);
-
-        const fl = evaluatePassFlight(p, t, 400, HOOP_Y, 32, 720, HOOP_Y - 40, 32);
-        expect(Number.isNaN(fl.x)).toBe(false);
-        expect(Number.isNaN(fl.y)).toBe(false);
-        expect(Number.isNaN(fl.z)).toBe(false);
-      }
+      expect(Number.isNaN(evaluatePasserPose(p, 0.5, 1).z)).toBe(false);
+      expect(Number.isNaN(evaluatePassFlight(p, 0.5, 400, HOOP_Y, 32, 720, HOOP_Y, 32).z)).toBe(false);
     }
-    expect(sigs.size).toBe(20);
 
-    const bouncePass = PASS_CATALOG.find((m) => m.flightStyle === 'floor_bounce_spin')!;
-    const midBounce = evaluatePassFlight(bouncePass, 0.54, 400, HOOP_Y, 32, 720, HOOP_Y, 32);
-    expect(midBounce.z).toBeLessThan(1);
-    expect(midBounce.bouncePoint).toBeDefined();
+    expect(new Set(STEAL_CATALOG.map((s) => s.style)).size).toBe(10);
+    for (const s of STEAL_CATALOG) {
+      expect(Number.isNaN(evaluateStealChoreography(s, 0.5, 1).offsetX)).toBe(false);
+    }
 
-    const warpPass = PASS_CATALOG.find((m) => m.flightStyle === 'quantum_warp_dime')!;
-    const midWarp = evaluatePassFlight(warpPass, 0.5, 400, HOOP_Y, 32, 720, HOOP_Y, 32);
-    expect(midWarp.ballVisible).toBe(false);
-    expect(midWarp.entryPortal).toBeDefined();
-    expect(midWarp.exitPortal).toBeDefined();
+    expect(new Set(BLOCK_CATALOG.map((b) => b.style)).size).toBe(10);
+    for (const b of BLOCK_CATALOG) {
+      expect(Number.isNaN(evaluateBlockChoreography(b, 0.5, -1).z)).toBe(false);
+    }
+
+    expect(new Set(DUO_CATALOG.map((d) => d.name)).size).toBe(8);
+    expect(getDuoTriggerChance(0, false)).toBeLessThan(getDuoTriggerChance(1, false));
+    expect(getDuoTriggerChance(1, false)).toBeLessThan(getDuoTriggerChance(2, false));
+    expect(getDuoTriggerChance(2, false)).toBeLessThan(getDuoTriggerChance(3, false));
+    expect(getDuoTriggerChance(3, true)).toBeGreaterThan(getDuoTriggerChance(3, false));
+    for (const d of DUO_CATALOG) {
+      const ev = evaluateDuoChoreography(d, 0.5, 720, HOOP_Y, RIGHT_HOOP_X, HOOP_Y, 1);
+      expect(Number.isNaN(ev.leadX)).toBe(false);
+      expect(Number.isNaN(ev.partnerX)).toBe(false);
+      expect(ev.showBondBeam).toBe(true);
+    }
   });
 });

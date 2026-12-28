@@ -371,28 +371,103 @@ export class VfxSystem {
     this.spawnCallout(hx, HOOP_Y - RIM_Z * 0.72 - 10, 'CLANG!', '#94a3b8');
   }
 
-  spawnBlockSwat(x: number, y: number, isSkill: boolean): void {
-    for (let i = 0; i < (isSkill ? 30 : 16); i++) {
+  spawnBlockSwat(
+    x: number,
+    y: number,
+    isSkill: boolean,
+    moveCode?: string,
+    moveName?: string,
+    trailColor?: string,
+    accentColor?: string,
+  ): void {
+    const c1 = trailColor ?? '#10b981';
+    const c2 = accentColor ?? '#ffffff';
+    for (let i = 0; i < (isSkill ? 32 : 20); i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = 60 + Math.random() * 190;
+      const spd = 60 + Math.random() * 195;
       this.particles.push({
         x,
         y,
         z: 54,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        vz: 40 + Math.random() * 120,
+        vz: 40 + Math.random() * 125,
         gravity: 300,
         size: 3 + Math.floor(Math.random() * 3),
-        color: i % 2 === 0 ? '#10b981' : '#ffffff',
+        color: i % 2 === 0 ? c1 : c2,
         alpha: 1,
-        life: 0.45,
-        maxLife: 0.45,
+        life: 0.48,
+        maxLife: 0.48,
         glow: true,
       });
     }
-    this.rings.push({ x, y: y - 40, radius: 8, maxRadius: 72, color: '#10b981', alpha: 1, lineWidth: 4 });
-    this.spawnCallout(x, y - 56, isSkill ? '🖐️ REJECTED!! 釘板大帽' : '🖐️ BLOCKED!', '#34d399');
+    this.rings.push({ x, y: y - 40, radius: 8, maxRadius: 78, color: c1, alpha: 1, lineWidth: 4 });
+    const label =
+      moveCode && moveName
+        ? `🖐️ ${moveCode} ${moveName}`
+        : isSkill
+          ? '🖐️ REJECTED!! 釘板大帽'
+          : '🖐️ BLOCKED!';
+    this.spawnCallout(x, y - 58, label, c2);
+  }
+
+  spawnStealBurst(
+    x: number,
+    y: number,
+    moveCode?: string,
+    moveName?: string,
+    trailColor?: string,
+    accentColor?: string,
+  ): void {
+    const c1 = trailColor ?? '#22d3ee';
+    const c2 = accentColor ?? '#99f6e4';
+    for (let i = 0; i < 20; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 50 + Math.random() * 150;
+      this.particles.push({
+        x,
+        y,
+        z: 24,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        vz: 45 + Math.random() * 95,
+        gravity: 280,
+        size: 3 + (i % 2),
+        color: i % 2 === 0 ? c1 : c2,
+        alpha: 1,
+        life: 0.44,
+        maxLife: 0.44,
+        glow: true,
+      });
+    }
+    this.rings.push({ x, y: y - 16, radius: 6, maxRadius: 62, color: c1, alpha: 0.95, lineWidth: 3.5 });
+    const label = moveCode && moveName ? `💨 ${moveCode} ${moveName}` : '💨 STEAL!';
+    this.spawnCallout(x, y - 40, label, c2);
+  }
+
+  spawnDuoCombo(x: number, y: number, label: string, color: string, accentColor: string): void {
+    for (let i = 0; i < 40; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 70 + Math.random() * 210;
+      this.particles.push({
+        x,
+        y,
+        z: 36,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        vz: 70 + Math.random() * 145,
+        gravity: 240,
+        size: 3 + Math.floor(Math.random() * 3),
+        color: i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? color : accentColor,
+        alpha: 1,
+        life: 0.65 + Math.random() * 0.35,
+        maxLife: 1.0,
+        glow: true,
+      });
+    }
+    this.rings.push({ x, y: y - 24, radius: 10, maxRadius: 118, color, alpha: 1, lineWidth: 5 });
+    this.rings.push({ x, y: y - 24, radius: 18, maxRadius: 145, color: accentColor, alpha: 0.95, lineWidth: 3.5 });
+    this.spawnCallout(x, y - 62, label, accentColor);
   }
 
   spawnAnkleBreak(

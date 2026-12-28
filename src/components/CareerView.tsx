@@ -25,36 +25,40 @@ import {
   SKILL_META,
   STYLE_META,
 } from '../game/data/formations';
-import { RELICS } from '../game/data/relics';
+import { getPlayerInnate, starLabel } from '../game/data/innates';
+import { PASSIVE_SKILLS } from '../game/data/passives';
 import { DRAFT_POOL } from '../game/data/roster';
 import { EVENT_CARDS } from '../game/tour';
-import type { RelicId } from '../game/types';
+import type { SignatureMoveKind } from '../game/types';
 import {
   BOND_RANKS,
+  claimLoot,
   clubFor,
   completeGame,
   effective,
   EFFECTS,
   enterRoute,
-  fameDiscount,
   GAMES_PER_CHAPTER,
   GEAR,
   getOpponent,
   GOALS,
   gymMoveOffers,
   gymSkillOffers,
+  innateStars,
   isBoss,
   kickoff,
   level,
   levelUpPending,
+  LOOTS,
   matchOptions,
+  MAX_PASSIVES,
   MAX_ROSTER,
   MOVE_NAMES,
   opponent,
   pair,
   pairs,
+  passiveOffersFor,
   player,
-  price,
   rank,
   resolveReport,
   routes,
@@ -62,12 +66,11 @@ import {
   SIGNATURES,
   statKeys,
   STATS,
-  STOPS,
   swap,
-  visit,
   type Career,
+  type LootClaim,
+  type LootKind,
   type Reward,
-  type Visit,
 } from '../game/career';
 import '../styles/career.css';
 
@@ -80,21 +83,31 @@ interface Props {
 
 const pages = ['旅程', '球隊', '羈絆', '戰績'] as const;
 
-const STOP_META = {
-  duo: { icon: '🤝', desc: '兩名球員合練，羈絆 +3・經驗 +12' },
-  event: { icon: '🎲', desc: '街頭小故事，二選一領悟特技或資源' },
-  rest: { icon: '🛌', desc: '全員休整放鬆，疲勞直接 −45' },
-  gym: { icon: '⚡', desc: '從專屬技能池學新特技，或屬性 +3／學演出' },
-  scout: { icon: '🌟', desc: '3 選 1 簽約自由球員（最多擴編至 6 人）' },
-  shop: { icon: '👟', desc: '8 件街球神裝，強化數值並換色' },
+const LOOT_META: Record<LootKind, { icon: string; desc: string }> = {
+  gym: { icon: '⚡', desc: '專屬池學新特技、屬性 +3，或領悟 220 招專屬演出（含抄球與火鍋）' },
+  passive: { icon: '🧬', desc: '從 18 種個人被動技中 3 選 1 覺醒（單人最多裝備 3 項）' },
+  scout: { icon: '🌟', desc: '免費 3 選 1 簽下自由球星，擴充陣容上限至 6 人' },
+  duo: { icon: '🤝', desc: '兩名球員合練，羈絆 +3（大幅提升雙人合體技發動率！）・各 +15 XP' },
+  event: { icon: '🎲', desc: '32 種街頭奇遇二選一，免費獲取被動技、神裝、特技或羈絆' },
+  gear: { icon: '🎁', desc: '開啟免費神秘裝備箱（3 選 1），強化屬性並即時換色' },
+  rest: { icon: '🛌', desc: '全隊休整恢復 −45 疲勞，每人再拿 +10 經驗' },
+};
+
+const MOVE_ICONS: Record<SignatureMoveKind, string> = {
+  dunk: '💥',
+  three: '🎯',
+  cross: '⚡',
+  pass: '🤝',
+  steal: '💨',
+  block: '🖐️',
 };
 
 const GOAL_SHORT = [
   '觸發 3 次特技互剋',
+  '發動 1 次雙人合體技',
   '全隊完成 8 扣',
   '投進 3 顆三分',
   '送出 2 次火鍋',
-  '3 人各 ≥ 4 分',
   '替補拿 ≥ 4 分',
 ];
 
@@ -102,7 +115,7 @@ export function CareerView({ c, onChange, onExit, failed }: Props) {
   const [tab, setTab] = useState(0);
   const [previewMove, setPreviewMove] = useState<MovePreview | null>(null);
   const config = useMemo(() => (c.phase === 'watch' ? matchOptions(c) : null), [c]);
-  const editable = ['prep', 'map', 'stop'].includes(c.phase);
+  const editable = ['prep', 'map', 'loot'].includes(c.phase);
   const update = (next: Career) => {
     onChange(next);
     if (c.phase !== next.phase) setTab(0);
@@ -115,7 +128,6 @@ export function CareerView({ c, onChange, onExit, failed }: Props) {
     return (
       <MatchView
         config={config}
-        finishLabel="查看成長與特技進展 →"
         onAbortToLocker={() => update({ ...c, phase: 'prep' })}
         onFinalWhistle={(result) => onChange(completeGame(c, result), true)}
         onFinishMatch={(result) => update(completeGame(c, result))}
@@ -124,7 +136,7 @@ export function CareerView({ c, onChange, onExit, failed }: Props) {
   }
 
   const team = clubFor(c);
-  const hideSidebarBond = c.phase === 'stop' && c.route?.stop === 'duo';
+  const hideSidebarBond = c.phase === 'loot' && c.route?.loot === 'duo';
 
   return (
     <main className="cv">
@@ -147,15 +159,21 @@ export function CareerView({ c, onChange, onExit, failed }: Props) {
               aria-pressed={n === tab}
               onClick={() => setTab(n)}
             >
-              {n === 0 && c.phase === 'recap' ? '賽後' : page}
+              {n === 0 && c.phase === 'recap'
+                ? '賽後'
+                : n === 0 && c.phase === 'loot'
+                  ? '戰利品'
+                  : page}
               {n === 1 && editable && c.members.some(levelUpPending) && <i />}
             </button>
           ))}
         </nav>
         <div className="cv-budget">
-          <span>＄ {c.money}</span>
           <span>
             ★ {c.fame} <small>聲望</small>
+          </span>
+          <span>
+            👥 {c.members.length}/{MAX_ROSTER}
           </span>
         </div>
       </header>
@@ -168,7 +186,14 @@ export function CareerView({ c, onChange, onExit, failed }: Props) {
 
       {!!tab && (
         <button type="button" className="cv-link" onClick={() => setTab(0)}>
-          ← 返回{c.phase === 'recap' ? '賽後結算' : c.phase === 'prep' ? '賽前整備' : '旅程'}
+          ← 返回
+          {c.phase === 'recap'
+            ? '賽後結算'
+            : c.phase === 'loot'
+              ? '勝場戰利品'
+              : c.phase === 'prep'
+                ? '賽前整備'
+                : '旅程'}
         </button>
       )}
 
@@ -194,8 +219,8 @@ export function CareerView({ c, onChange, onExit, failed }: Props) {
             <div className="cv-flow">
               {c.phase === 'map' ? (
                 <MapScreen c={c} update={update} />
-              ) : c.phase === 'stop' ? (
-                <StopScreen c={c} update={update} onPreviewMove={setPreviewMove} />
+              ) : c.phase === 'loot' ? (
+                <LootScreen c={c} update={update} onPreviewMove={setPreviewMove} />
               ) : (
                 <Prep c={c} update={update} onOpenRoster={() => setTab(1)} />
               )}
@@ -207,7 +232,7 @@ export function CareerView({ c, onChange, onExit, failed }: Props) {
 
       <footer>
         <span>
-          街頭生涯 / 第 {c.log.length + (c.phase === 'end' || c.phase === 'recap' ? 0 : 1)} / 30 戰
+          街頭生涯 / 第 {c.log.length + (c.phase === 'end' || c.phase === 'recap' || c.phase === 'loot' ? 0 : 1)} / 30 戰
         </span>
         <span>{failed ? '儲存失敗' : '✓ 已自動儲存於本機'}</span>
       </footer>
@@ -224,7 +249,7 @@ function MapScreen({ c, update }: TeamProps) {
   return (
     <>
       <div className="cv-between">
-        <h2>{boss ? '👑 街區霸主決戰' : '選擇下一站路線'}</h2>
+        <h2>{boss ? '👑 街區霸主決戰' : '選擇要挑戰的對手（打贏即領戰利品！）'}</h2>
         <span className="cv-label">
           {boss
             ? `剩餘 ${c.lives} 次挑戰機會`
@@ -239,121 +264,125 @@ function MapScreen({ c, update }: TeamProps) {
         {routes(c).map((r, i) => {
           const opp = opponent(c, r);
           const ace = opp.starters[1];
-          const meta = STOP_META[r.stop];
+          const aceInnate = getPlayerInnate(ace);
+          const aceStars = ace.innateStars ?? 1;
+          const meta = LOOT_META[r.loot];
           return (
             <article className={'cv-route ' + (r.elite ? 'elite' : '')} key={i}>
               <div className="cv-between">
-                <span className="cv-label">ROUTE 0{i + 1}</span>
+                <span className="cv-label">MATCH 0{i + 1}</span>
                 <span className="cv-diff-tag">
                   {boss ? '👑 霸主戰' : r.elite ? '🔥 菁英・全能力 +4' : '一般街頭賽'}
                 </span>
               </div>
 
               <div className="cv-route-step">
-                <span className="cv-step-num">① 先整備</span>
-                <div>
-                  <h3>
-                    {meta.icon} {STOPS[r.stop]}
-                  </h3>
-                  <small>{meta.desc}</small>
-                </div>
-              </div>
-
-              <div className="cv-route-step">
-                <span className="cv-step-num">② 再迎戰</span>
+                <span className="cv-step-num">① 先迎戰對手</span>
                 <div className="cv-vs">
-                  <PortraitCanvas player={ace} kit={opp.kit} size={44} />
+                  <PortraitCanvas player={ace} kit={opp.kit} size={46} />
                   <span style={{ minWidth: 0 }}>
                     <b>{opp.name}</b>
                     <small>
                       王牌 {ace.name} ({getPlayerOverall(ace)}) · {opp.subtitle}
+                    </small>
+                    <small style={{ color: aceInnate.color }}>
+                      {aceInnate.icon} 天生技：{aceInnate.name} {starLabel(aceStars)}
                     </small>
                     <SkillBadges skills={getEquippedSkills(ace)} compact />
                   </span>
                 </div>
               </div>
 
+              <div className="cv-route-step">
+                <span className="cv-step-num">② 勝場解鎖戰利品（全免費）</span>
+                <div>
+                  <h3>
+                    {meta.icon} {LOOTS[r.loot]}
+                  </h3>
+                  <small>{meta.desc}</small>
+                </div>
+              </div>
+
               <div className="cv-prize">
                 {boss && c.chapter === 4
                   ? '🏆 勝場獎勵：世界冠軍 ＋ 冠軍傳承'
-                  : boss || r.elite
-                    ? '🎁 勝場獎勵：＄115 ＋ 戰術徽章 3 選 1'
-                    : '🎁 勝場獎勵：＄70 ＋ 25 聲望'}
+                  : '🎁 贏球再選：邀請王牌 / 拜師學特技 / 搭檔合練 ＋ 上方戰利品'}
               </div>
               <button
                 type="button"
                 className="cv-solid cv-fill"
                 onClick={() => update(enterRoute(c, i))}
               >
-                前往 {meta.icon} {STOPS[r.stop]} →
+                ⚔️ 前往備戰 {opp.name} →
               </button>
             </article>
           );
         })}
       </div>
       <details>
-        <summary>30 戰賽制、6 人名單與特技養成說明</summary>
+        <summary>無金錢戰後領獎制、1–3★ 天生技與 18 種被動技說明</summary>
         <p>
-          共 5 大街區 × 6 戰（5 場街頭賽 ＋ 1 場霸主戰）＝ 30 戰完整賽季！從 3 人草創陣容起步，透過「自由球員」與勝場「邀請王牌」最多培養至 6 名球員。
+          完全取消金錢、商店與徽章！每一戰先挑選對手開打，獲勝後先領散場 3 選 1（邀請王牌／拜師學特技／搭檔特訓），再進入對應的【勝場戰利品】免費強化！
         </p>
         <p>
-          每位球員可升至 Lv.10，並擁有專屬可學特技池。Lv.3 開啟第 2 特技欄、Lv.6 開啟第 3 特技欄，善用四向互剋與調換對位壓制對手！
+          每位球員皆有獨一無二的【🌟天生技】，於 Lv.3 升至 ★★☆、Lv.6 升至滿星 ★★★；Lv.4 / Lv.7 與戰利品還可覺醒多達 3 項個人被動技能。搭檔羈絆越高，場上越常發動雙人合體必殺技！
         </p>
       </details>
     </>
   );
 }
 
-function StopScreen({ c, update, onPreviewMove }: TeamProps) {
+function LootScreen({ c, update, onPreviewMove }: TeamProps) {
   const [a, setA] = useState(c.members[0].data.id);
   const [b, setB] = useState(c.members[1].data.id);
   const [gymTab, setGymTab] = useState<'skill' | 'stat' | 'move'>('skill');
-  const [moveKind, setMoveKind] = useState<keyof typeof MOVE_NAMES>('dunk');
+  const [moveKind, setMoveKind] = useState<SignatureMoveKind>('dunk');
   const [pendingRecruit, setPendingRecruit] = useState<string | null>(null);
   const [replaceIdx, setReplaceIdx] = useState(c.members.length - 1);
 
   const r = c.route!;
-  const stop = r.stop;
+  const loot = r.loot;
   const p = player(c, a);
   const pIdx = c.members.findIndex((m) => m.data.id === a);
   const pEff = effective(p, pIdx >= 3 && pIdx < MAX_ROSTER);
   const card = EVENT_CARDS[r.event];
-  const go = (choice: Partial<Visit> = {}) => update(visit(c, { a, b, ...choice }));
-  const stopChoice = stop === 'shop' || stop === 'scout';
-  const skillOffers = stop === 'gym' ? gymSkillOffers(c, a) : [];
-  const moveOffers = stop === 'gym' ? gymMoveOffers(c, a, moveKind) : [];
+  const go = (choice: Partial<LootClaim> = {}) => update(claimLoot(c, { a, b, ...choice }));
+  const skippable = loot === 'gear' || loot === 'scout';
+  const skillOffers = loot === 'gym' ? gymSkillOffers(c, a) : [];
+  const moveOffers = loot === 'gym' ? gymMoveOffers(c, a, moveKind) : [];
+  const passiveOffers = loot === 'passive' ? passiveOffersFor(c, a, 9) : [];
   const rosterFull = c.members.length >= MAX_ROSTER;
 
   return (
     <section className="cv-panel cv-flow">
-      <div className="cv-between">
+      <div className="cv-loot-banner">
         <span className="cv-label">
-          PIT STOP / {STOP_META[stop].icon} {STOPS[stop]}
+          🏆 VICTORY LOOT / 勝場戰利品・{LOOT_META[loot].icon} {LOOTS[loot]}
         </span>
-        <small>下一戰：{opponent(c).name}</small>
+        <small>擊敗 {opponent(c).name} 解鎖的免費獎勵！領取後自動進入下一戰選單</small>
       </div>
-      <h2>{stop === 'event' ? card.title : STOPS[stop]}</h2>
+      <h2>{loot === 'event' ? card.title : `${LOOT_META[loot].icon} ${LOOTS[loot]}`}</h2>
 
-      {stop === 'duo' && (
+      {loot === 'duo' && (
         <>
-          <p>點擊下方兩位球員一起合練（兩人各 +12 經驗，搭檔羈絆 +3）：</p>
+          <p>點擊下方兩位球員一起合練（兩人各 +15 經驗，搭檔羈絆 +3，雙人合體技更容易發動！）：</p>
           <SquadPicker c={c} mode="duo" selectedA={a} selectedB={b} onPickA={setA} onPickB={setB} />
           <BondLine c={c} link={pair(c, a, b)} details bonusPreview={3} />
           <button type="button" className="cv-solid" onClick={() => go()}>
-            🤝 開始雙人合練 →
+            🤝 完成雙人合練，出發下一站 →
           </button>
         </>
       )}
 
-      {stop === 'event' && (
+      {loot === 'event' && (
         <>
           <p className="cv-story-text">{card.text}</p>
-          {card.choices.some((v) => ['train', 'bond', 'skill'].includes(v.effect)) && (
+          {card.choices.some((v) => ['train', 'bond', 'skill', 'passive', 'gear'].includes(v.effect)) && (
             <>
               <small className="cv-picker-label">
                 {card.choices.some((v) => v.effect === 'bond')
-                  ? '點選參與本次事件的兩位球員：'
-                  : '點選獲得個人訓練／領悟特技的球員：'}
+                  ? '點選參與本次奇遇的兩位球員：'
+                  : '點選獲得本次奇遇獎勵的球員：'}
               </small>
               <SquadPicker
                 c={c}
@@ -376,7 +405,7 @@ function StopScreen({ c, update, onPreviewMove }: TeamProps) {
                 <div className="cv-between">
                   <b>{v.label}</b>
                   <strong>
-                    {['train', 'skill'].includes(v.effect) ? `${p.data.name} · ` : ''}
+                    {['train', 'skill', 'passive', 'gear'].includes(v.effect) ? `${p.data.name} · ` : ''}
                     {EFFECTS[v.effect]}
                   </strong>
                 </div>
@@ -387,9 +416,9 @@ function StopScreen({ c, update, onPreviewMove }: TeamProps) {
         </>
       )}
 
-      {stop === 'rest' && (
+      {loot === 'rest' && (
         <>
-          <p>球鞋晾在鐵網上，今晚全隊好好伸展休息！全員疲勞直接下降 45 點：</p>
+          <p>贏球後的秘境溫泉休整！全隊疲勞直接 −45，且每人額外 +10 經驗：</p>
           <div className="cv-rest-grid">
             {c.members.map((m) => (
               <div className="cv-rest-row" key={m.data.id}>
@@ -407,12 +436,46 @@ function StopScreen({ c, update, onPreviewMove }: TeamProps) {
             ))}
           </div>
           <button type="button" className="cv-solid" onClick={() => go()}>
-            🛌 全隊休整完畢 →
+            🛌 收下休整與經驗，出發下一站 →
           </button>
         </>
       )}
 
-      {stop === 'gym' && (
+      {loot === 'passive' && (
+        <>
+          <small className="cv-picker-label">
+            ① 點選要覺醒被動技能的球員（單人最多裝備 {MAX_PASSIVES} 項，滿額會覆蓋最早的一項）：
+          </small>
+          <SquadPicker c={c} mode="single" selectedA={a} onPickA={setA} />
+          <div className="cv-skill-offers">
+            {passiveOffers.map((pid) => {
+              const pDef = PASSIVE_SKILLS[pid];
+              return (
+                <div key={pid} className="cv-offer-card" style={{ borderColor: pDef.color }}>
+                  <div className="cv-offer-head">
+                    <span style={{ color: pDef.color, fontSize: 12, fontWeight: 900 }}>
+                      {pDef.icon} {pDef.enName}
+                    </span>
+                  </div>
+                  <b>{pDef.name}</b>
+                  <small>{pDef.description}</small>
+                  <div className="cv-offer-actions">
+                    <button
+                      type="button"
+                      className="cv-learn-btn"
+                      onClick={() => go({ passive: pid })}
+                    >
+                      讓 {p.data.name} 覺醒 →
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {loot === 'gym' && (
         <>
           <small className="cv-picker-label">① 點選要特訓的球員：</small>
           <SquadPicker c={c} mode="single" selectedA={a} onPickA={setA} />
@@ -423,21 +486,21 @@ function StopScreen({ c, update, onPreviewMove }: TeamProps) {
               className={gymTab === 'skill' ? 'active' : ''}
               onClick={() => setGymTab('skill')}
             >
-              ⚡ 學新特技 (+10 XP)
+              ⚡ 學新特技 (+12 XP)
             </button>
             <button
               type="button"
               className={gymTab === 'stat' ? 'active' : ''}
               onClick={() => setGymTab('stat')}
             >
-              💪 屬性 +3 (+20 XP)
+              💪 屬性 +3 (+22 XP)
             </button>
             <button
               type="button"
               className={gymTab === 'move' ? 'active' : ''}
               onClick={() => setGymTab('move')}
             >
-              🎬 專屬演出 (試看)
+              🎬 220招演出 (試看)
             </button>
           </div>
 
@@ -508,15 +571,14 @@ function StopScreen({ c, update, onPreviewMove }: TeamProps) {
           ) : (
             <div className="cv-flow">
               <div className="cv-pills">
-                {(Object.keys(MOVE_NAMES) as (keyof typeof MOVE_NAMES)[]).map((k) => (
+                {(Object.keys(MOVE_NAMES) as SignatureMoveKind[]).map((k) => (
                   <button
                     type="button"
                     key={k}
                     className={moveKind === k ? 'active' : ''}
                     onClick={() => setMoveKind(k)}
                   >
-                    {k === 'dunk' ? '💥 ' : k === 'three' ? '🎯 ' : k === 'cross' ? '⚡ ' : '🤝 '}
-                    {MOVE_NAMES[k]}
+                    {MOVE_ICONS[k]} {MOVE_NAMES[k]}
                   </button>
                 ))}
               </div>
@@ -558,32 +620,30 @@ function StopScreen({ c, update, onPreviewMove }: TeamProps) {
         </>
       )}
 
-      {stop === 'shop' && (
+      {loot === 'gear' && (
         <>
           <div className="cv-between">
-            <small>① 點選要穿戴裝備的球員（會直接變換球鞋／護具顏色！）</small>
-            <span className="c-mint">
-              {fameDiscount(c) > 0 ? `聲望折扣 −${fameDiscount(c)}%` : `資金 ＄${c.money}`}
-            </span>
+            <small>① 點選要穿戴神裝的球員（全免費戰利品，穿戴後立即變換球鞋／護具顏色！）：</small>
+            <span className="c-mint">🎁 3 選 1 免費開箱</span>
           </div>
           <SquadPicker c={c} mode="single" selectedA={a} onPickA={setA} />
-          <div className="cv-gear-grid">
-            {GEAR.map((item, i) => {
-              const cost = price(c, item.price);
-              const equipped = p.gear === i;
-              const disabled = cost > c.money || equipped;
+          <div className="cv-skill-offers">
+            {r.gearDrops.map((gearIdx) => {
+              const item = GEAR[gearIdx];
+              if (!item) return null;
+              const equipped = p.gear === gearIdx;
               const baseMain = pEff.stats[item.stat];
               return (
                 <button
                   type="button"
-                  key={item.name}
+                  key={gearIdx}
                   className={`cv-gear-card ${equipped ? 'equipped' : ''}`}
-                  disabled={disabled}
-                  onClick={() => go({ gear: i })}
+                  disabled={equipped}
+                  onClick={() => go({ gear: gearIdx })}
                 >
                   <div className="cv-between">
                     <b style={{ color: item.color }}>● {item.name}</b>
-                    <span className="c-gold">{equipped ? '已裝備' : `＄${cost}`}</span>
+                    <span className="c-mint">{equipped ? '已裝備' : '免費領取'}</span>
                   </div>
                   <div className="cv-gear-bonus">
                     {STATS[item.stat]} +{item.value} ({baseMain}→{Math.min(99, baseMain + item.value)})
@@ -597,13 +657,10 @@ function StopScreen({ c, update, onPreviewMove }: TeamProps) {
         </>
       )}
 
-      {stop === 'scout' && (
+      {loot === 'scout' && (
         <>
           <div className="cv-between">
-            <p>
-              簽約費 <b>＄{price(c, 100)}</b>
-              {fameDiscount(c) > 0 ? `（聲望 −${fameDiscount(c)}%）` : ''}。
-            </p>
+            <p>勝場免費招募！從下方 3 位自由球星任選 1 位免費簽約加盟：</p>
             <span className="c-mint">
               目前陣容 {c.members.length} / {MAX_ROSTER} 人
             </span>
@@ -643,6 +700,7 @@ function StopScreen({ c, update, onPreviewMove }: TeamProps) {
                 .map((id) => DRAFT_POOL.find((m) => m.id === id)!)
                 .filter(Boolean)
                 .map((m) => {
+                  const inn = getPlayerInnate(m);
                   const poolIcons = getPlayerSkillPool(m)
                     .slice(0, 5)
                     .map((sid) => `${STYLE_META[SKILL_META[sid].style].icon}${SKILL_META[sid].name.slice(0, 2)}`)
@@ -652,7 +710,6 @@ function StopScreen({ c, update, onPreviewMove }: TeamProps) {
                       type="button"
                       className="cv-option"
                       key={m.id}
-                      disabled={price(c, 100) > c.money}
                       onClick={() => {
                         if (rosterFull) setPendingRecruit(m.id);
                         else go({ recruit: m.id });
@@ -664,6 +721,9 @@ function StopScreen({ c, update, onPreviewMove }: TeamProps) {
                           <b>
                             {m.name}「{m.nickname}」 · {m.role} · OVR {getPlayerOverall(m)}
                           </b>
+                          <small style={{ color: inn.color }}>
+                            {inn.icon} 天生技：{inn.name}（{inn.desc1}）
+                          </small>
                           <SkillBadges skills={getEquippedSkills(m)} />
                           <small>專屬可學池：{poolIcons}</small>
                         </span>
@@ -676,9 +736,9 @@ function StopScreen({ c, update, onPreviewMove }: TeamProps) {
         </>
       )}
 
-      {stopChoice && (
+      {skippable && (
         <button type="button" className="cv-link" onClick={() => go({ skip: true })}>
-          略過本站，直接前往球場 →
+          略過此戰利品，直接前往下一站 →
         </button>
       )}
     </section>
@@ -701,6 +761,7 @@ function Prep({
   const bench = c.members.slice(3, MAX_ROSTER).map((m) => effective(m, true));
   const myAvg = Math.round(starters.reduce((sum, m) => sum + getPlayerOverall(m), 0) / starters.length);
   const oppAvg = Math.round(opp.starters.reduce((sum, m) => sum + getPlayerOverall(m), 0) / opp.starters.length);
+  const lootMeta = LOOT_META[c.route!.loot];
 
   const handleQuickSwap = (idx: number) => {
     if (selectedLane === null) {
@@ -724,7 +785,14 @@ function Prep({
         <small>🏀 {opp.courtName}</small>
       </div>
 
-      {/* ① Interactive 3v3 Skill-Counter Matchup Radar (Replaces Tactics!) */}
+      <div className="cv-loot-preview-bar">
+        <span>
+          🏆 本戰勝場解鎖：<b>{lootMeta.icon} {LOOTS[c.route!.loot]}</b>
+        </span>
+        <small>{lootMeta.desc}</small>
+      </div>
+
+      {/* ① Interactive 3v3 Skill-Counter Matchup Radar */}
       <div className="cv-flow">
         <div className="cv-between">
           <h3>① 3v3 特技互剋對位（點擊我方球員直接換位！）</h3>
@@ -771,6 +839,7 @@ function Prep({
                     <div className="cv-lane-top">
                       <span className="cv-lane-num">{lane + 1}號</span>
                       <b>{myM.data.name}</b>
+                      <em style={{ fontSize: 10 }}>{starLabel(innateStars(myM))}</em>
                       <small style={{ display: 'inline', color: 'var(--gold)' }}>
                         {getPlayerOverall(myEff)}
                       </small>
@@ -787,6 +856,7 @@ function Prep({
                       <small style={{ display: 'inline', color: 'var(--gold)' }}>
                         {getPlayerOverall(oppP)}
                       </small>
+                      <em style={{ fontSize: 10 }}>{starLabel(oppP.innateStars ?? 1)}</em>
                       <b>{oppP.name}</b>
                     </div>
                     <SkillBadges skills={getEquippedSkills(oppP)} compact />
@@ -798,7 +868,7 @@ function Prep({
           })}
         </div>
 
-        {/* Bench quick-swap strip right inside Prep! */}
+        {/* Bench quick-swap strip */}
         {bench.length > 0 && (
           <div className="cv-prep-bench">
             <small className="cv-picker-label">
@@ -846,7 +916,7 @@ function Prep({
         />
       ) : (
         <div className="cv-empty-bench">
-          ② 11 分自動輪替：目前為 <b>3 人草創陣容</b>，招募到第 4 位隊員後自動解鎖！
+          ② 11 分自動輪替：目前為 <b>3 人草創陣容</b>，贏球簽下第 4 位隊員後自動解鎖！
         </div>
       )}
 
@@ -854,7 +924,7 @@ function Prep({
       <div>
         <div className="cv-between" style={{ marginBottom: 8 }}>
           <h3>③ 本場加碼挑戰</h3>
-          <small className="c-gold">達成額外 +＄45・+15 聲望</small>
+          <small className="c-gold">達成額外 +25 聲望・+8 經驗</small>
         </div>
         <div className="cv-goal-grid">
           {GOALS.map((g, i) => {
@@ -892,18 +962,20 @@ function Recap({ c, update }: { c: Career; update: (c: Career) => void }) {
   const r = c.report!;
   const opp = getOpponent(c.chapter, log.opponent);
   const ace = opp.starters[1];
+  const aceInnate = getPlayerInnate(ace);
   const aceSkills = getEquippedSkills(ace);
   const final = log.won && isBoss(c) && c.chapter === 4;
   const offer = log.won && !final;
-  const [reward, setReward] = useState<Reward['kind']>(c.members.length < MAX_ROSTER ? 'invite' : 'mentor');
-  const [badge, setBadge] = useState<RelicId | undefined>(c.relics.length < 4 ? r.badges[0] : undefined);
-  const [replace, setReplace] = useState(0);
+  const aceAlreadyOwned = c.members.some((m) => m.data.id === ace.id);
+  const [reward, setReward] = useState<Reward['kind']>(
+    !aceAlreadyOwned && c.members.length < MAX_ROSTER ? 'invite' : 'duo',
+  );
 
   const rosterFull = c.members.length >= MAX_ROSTER;
-  const aceAlreadyOwned = c.members.some((m) => m.data.id === ace.id);
   const targetMember = player(c, a);
   const mentorSkill = aceSkills.find((s) => !targetMember.learnedSkills.includes(s)) ?? ace.skill;
   const mentorAlreadyKnowsAll = aceSkills.every((s) => targetMember.learnedSkills.includes(s));
+  const nextLoot = c.route ? LOOT_META[c.route.loot] : null;
 
   return (
     <>
@@ -916,32 +988,34 @@ function Recap({ c, update }: { c: Career; update: (c: Career) => void }) {
             {clubFor(c).name} <em>{log.your} – {log.their}</em> {opp.name}
           </h2>
           <p>
-            本場 MVP：{r.result.mvpName} · ⚡ 特技互剋 {r.result.stats.homeCounters} 次 · {log.goal} ({r.goalValue}/
-            {GOALS[c.goal].target}) {r.achieved ? '✓ 挑戰成功' : '未達標'}
+            本場 MVP：{r.result.mvpName} · ⚡ 特技互剋 {r.result.stats.homeCounters} 次 · 🔥 雙人技{' '}
+            {r.result.stats.homeDuoCombos} 次 · {log.goal} ({r.goalValue}/{GOALS[c.goal].target}){' '}
+            {r.achieved ? '✓ 挑戰成功' : '未達標'}
           </p>
         </div>
-        <strong>
-          ＋＄{r.money} ・ ＋{r.fame} 聲望
-        </strong>
+        <strong>＋{r.fame} 聲望</strong>
       </div>
 
       <div className="cv-split">
         <div className="cv-flow">
           <section className="cv-panel">
-            <h2>球員成長</h2>
+            <h2>球員成長與天生技升星</h2>
             {r.growth.map((g) => {
               const p = player(c, g.id);
               const line = r.result.box?.find((l) => l.id === g.id);
+              const starsNow = innateStars(p);
+              const starUp = starsNow > g.starsBefore;
               return (
                 <div key={g.id} className="cv-person">
                   <Photo c={c} m={p} size={42} />
                   <span>
                     <b>
-                      {p.data.name} {level(p) > g.before && <em>★ 升級!</em>}
+                      {p.data.name} {level(p) > g.before && <em>★ 升級!</em>}{' '}
+                      {starUp && <em style={{ color: '#64efc4' }}>🌟 天生技 {starLabel(starsNow)}!</em>}
                     </b>
                     <small>
                       {line?.points ?? 0} 分 · {line?.assists ?? 0} 助 · {line?.rebounds ?? 0} 板 · {line?.blocks ?? 0}{' '}
-                      鍋
+                      鍋 · {line?.steals ?? 0} 抄
                     </small>
                   </span>
                   <span>
@@ -951,7 +1025,7 @@ function Recap({ c, update }: { c: Career; update: (c: Career) => void }) {
                 </div>
               );
             })}
-            <p className="cv-footnote">未上場替補獲得 8 經驗，輪休球員恢復 28 疲勞。</p>
+            <p className="cv-footnote">未上場替補獲得 9 經驗，輪休球員恢復 28 疲勞。</p>
           </section>
 
           <section className="cv-panel cv-flow">
@@ -988,14 +1062,13 @@ function Recap({ c, update }: { c: Career; update: (c: Career) => void }) {
         <section className="cv-panel cv-flow">
           {offer ? (
             <>
-              <h2>散場獎勵（4 選 1）</h2>
-              <div className="cv-tactic-grid">
+              <h2>① 散場首獎（3 選 1）</h2>
+              <div className="cv-tactic-grid cols-3">
                 {(
                   [
-                    ['invite', '🌟 邀請王牌', aceAlreadyOwned ? '已在陣中' : `簽下 ${ace.name}`],
-                    ['mentor', '⚡ 請教絕活', `學 ${SKILL_META[mentorSkill].name}`],
+                    ['invite', '🌟 免費邀王牌', aceAlreadyOwned ? '已在陣中' : `簽下 ${ace.name}`],
+                    ['mentor', '⚡ 拜師學特技', `學 ${SKILL_META[mentorSkill].name}`],
                     ['duo', '🤝 搭檔特訓', '羈絆 +3・各 +16 XP'],
-                    ['cash', '💰 領取獎金', '額外 +＄85'],
                   ] as const
                 ).map(([k, title, sub]) => (
                   <button
@@ -1018,6 +1091,9 @@ function Recap({ c, update }: { c: Career; update: (c: Career) => void }) {
                     <b>
                       {ace.name}「{ace.nickname}」 · {ace.role} · OVR {getPlayerOverall(ace)}
                     </b>
+                    <small style={{ color: aceInnate.color }}>
+                      {aceInnate.icon} 天生技：{aceInnate.name}（{aceInnate.desc1}）
+                    </small>
                     <SkillBadges skills={aceSkills} />
                   </span>
                 </div>
@@ -1050,7 +1126,7 @@ function Recap({ c, update }: { c: Career; update: (c: Career) => void }) {
                     </div>
                   ) : (
                     <p className="c-mint">
-                      簽約後將成為第 {c.members.length + 1} / {MAX_ROSTER} 位正式球員！
+                      免費加盟！將成為第 {c.members.length + 1} / {MAX_ROSTER} 位正式球員！
                     </p>
                   )}
                 </>
@@ -1062,7 +1138,9 @@ function Recap({ c, update }: { c: Career; update: (c: Career) => void }) {
                   <SquadPicker c={c} mode="single" selectedA={a} onPickA={setA} />
                   <p>
                     {mentorAlreadyKnowsAll ? (
-                      <span className="c-warn">{targetMember.data.name} 已學會 {ace.name} 的全部特技，請改選其他隊員。</span>
+                      <span className="c-warn">
+                        {targetMember.data.name} 已學會 {ace.name} 的全部特技，請改選其他隊員。
+                      </span>
                     ) : (
                       <>
                         讓 <b>{targetMember.data.name}</b> 額外習得並收錄【
@@ -1073,52 +1151,12 @@ function Recap({ c, update }: { c: Career; update: (c: Career) => void }) {
                 </>
               )}
 
-              {reward === 'cash' && <p>額外領取 ＄85 旅費，留到球鞋商店或招募球星使用。</p>}
-
-              {r.badges.length > 0 && (
-                <div className="cv-flow">
-                  <h3>🎁 挑選戰術徽章</h3>
-                  {r.badges.map((id) => (
-                    <button
-                      type="button"
-                      key={id}
-                      className={'cv-option ' + (badge === id ? 'active' : '')}
-                      onClick={() => setBadge(id)}
-                    >
-                      <b>
-                        {RELICS[id].icon} {RELICS[id].name}
-                      </b>
-                      <small>{RELICS[id].description}</small>
-                    </button>
-                  ))}
-                  {c.relics.length >= 4 && (
-                    <>
-                      <button
-                        type="button"
-                        className={'cv-option ' + (!badge ? 'active' : '')}
-                        onClick={() => setBadge(undefined)}
-                      >
-                        保留現有四枚徽章
-                      </button>
-                      {badge && (
-                        <div>
-                          <small style={{ marginBottom: 6 }}>點選要被替換掉的舊徽章：</small>
-                          <div className="cv-pills">
-                            {c.relics.map((id, i) => (
-                              <button
-                                type="button"
-                                key={id}
-                                className={replace === i ? 'active' : ''}
-                                onClick={() => setReplace(i)}
-                              >
-                                {RELICS[id].icon} {RELICS[id].name}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
+              {nextLoot && c.route && (
+                <div className="cv-loot-preview-bar">
+                  <span>
+                    ② 接著領取勝場戰利品：<b>{nextLoot.icon} {LOOTS[c.route.loot]}</b>
+                  </span>
+                  <small>{nextLoot.desc}</small>
                 </div>
               )}
             </>
@@ -1137,8 +1175,8 @@ function Recap({ c, update }: { c: Career; update: (c: Career) => void }) {
                 {final
                   ? '球隊征服 5 大街區 30 戰奪下總冠軍！下次開啟新生涯將解鎖「冠軍傳承」。'
                   : isBoss(c)
-                    ? '這一區的霸主守住了王座。調整特技裝備與對位順序再戰！'
-                    : '這場累積的經驗和搭檔默契都會完整保留。'}
+                    ? '這一區的霸主守住了王座。調整特技對位與被動搭配後再戰！'
+                    : '本場失利無法開啟勝場戰利品，但全隊自動恢復 15 疲勞，經驗與羈絆完整保留！'}
               </p>
             </>
           )}
@@ -1155,14 +1193,16 @@ function Recap({ c, update }: { c: Career; update: (c: Career) => void }) {
                   kind: reward,
                   a,
                   b,
-                  badge,
-                  replace,
                   replaceMember: rosterFull ? replaceMember : undefined,
                 }),
               )
             }
           >
-            {final || (!log.won && isBoss(c) && c.lives === 1) ? '查看賽季總結' : '確認並前往下一站 →'}
+            {final || (!log.won && isBoss(c) && c.lives === 1)
+              ? '查看賽季總結'
+              : offer && c.route && nextLoot
+                ? `🎁 領取勝場戰利品：${nextLoot.icon} ${LOOTS[c.route.loot]} →`
+                : '返回街區繼續出發 →'}
           </button>
         </section>
       </div>

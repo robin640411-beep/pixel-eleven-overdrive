@@ -2,7 +2,9 @@ export type PassReleaseStyle =
   | 'nolook_whip'
   | 'behind_back_snap'
   | 'elbow_ricochet'
-  | 'aerial_360_dish';
+  | 'aerial_360_dish'
+  | 'heel_kick_flick'
+  | 'head_bounce_flick';
 
 export type PassFlightStyle =
   | 'bullet_laser'
@@ -58,6 +60,8 @@ const RELEASE_STYLES: Array<{
   { id: 'behind_back_snap', cn: '背後盲傳魔術', en: 'BEHIND-BACK SNAP', dur: 0.36, tierBase: 1 },
   { id: 'elbow_ricochet', cn: '手肘反彈妙傳', en: 'ELBOW RICOCHET', dur: 0.38, tierBase: 2 },
   { id: 'aerial_360_dish', cn: '空中 360° 滯空分球', en: '360 AERIAL DISH', dur: 0.42, tierBase: 3 },
+  { id: 'heel_kick_flick', cn: '腳跟神龍擺尾傳', en: 'HEEL FLICK', dur: 0.38, tierBase: 2 },
+  { id: 'head_bounce_flick', cn: '頭頂神彈點傳', en: 'HEAD BOUNCE', dur: 0.36, tierBase: 2 },
 ];
 
 const FLIGHT_STYLES: Array<{
@@ -116,7 +120,7 @@ const FLIGHT_STYLES: Array<{
   },
 ];
 
-function build20Passes(): PassMoveDef[] {
+function build30Passes(): PassMoveDef[] {
   const list: PassMoveDef[] = [];
   let id = 1;
 
@@ -145,7 +149,7 @@ function build20Passes(): PassMoveDef[] {
   return list;
 }
 
-export const PASS_CATALOG: PassMoveDef[] = build20Passes();
+export const PASS_CATALOG: PassMoveDef[] = build30Passes();
 
 export function getPassById(id: number): PassMoveDef {
   return PASS_CATALOG[Math.max(0, Math.min(PASS_CATALOG.length - 1, id - 1))];
@@ -241,6 +245,20 @@ export function evaluatePasserPose(
       spinScaleX = Math.cos(t * Math.PI * 2);
       if (Math.abs(spinScaleX) < 0.22) spinScaleX = spinScaleX >= 0 ? 0.22 : -0.22;
       showSpinVortex = t > 0.15 && t < 0.85;
+      break;
+    }
+    case 'heel_kick_flick': {
+      // Scorpion back-heel kick launch — kicks foot skyward while leaning forward!
+      z = Math.sin(t * Math.PI) * 32;
+      bodyRotation = dir * Math.sin(t * Math.PI) * 0.65;
+      showElbowRing = t > 0.2 && t < 0.6;
+      break;
+    }
+    case 'head_bounce_flick': {
+      // Bounces the basketball straight off the top of the NBA Jam Big Head!
+      z = Math.sin(t * Math.PI) * 44;
+      bodyRotation = -dir * Math.sin(t * Math.PI) * 0.35;
+      showSpinVortex = t > 0.2 && t < 0.7;
       break;
     }
   }

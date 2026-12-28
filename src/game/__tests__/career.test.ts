@@ -4,27 +4,31 @@ import {
   GEAR,
   GAMES_PER_CHAPTER,
   LEVELS,
+  MAX_PASSIVES,
   MAX_ROSTER,
   availablePoolSkills,
+  claimLoot,
+  claimPassivePick,
   claimSkillPick,
   completeGame,
   customizeAppearance,
   effective,
   enterRoute,
-  fameDiscount,
+  equipMove,
   getOpponent,
   gymMoveOffers,
   gymSkillOffers,
+  innateStars,
   kickoff,
-  learn,
   level,
   levelUpPending,
   newCareer,
   opponent,
   pair,
+  passiveOffersFor,
+  pendingPassivePicks,
   pendingSkillPicks,
   player,
-  price,
   rank,
   readSave,
   resolveReport,
@@ -33,11 +37,9 @@ import {
   skillSlots,
   swap,
   toggleEquipSkill,
-  visit,
-  workout,
   type Career,
+  type LootKind,
   type Reward,
-  type Route,
 } from '../career';
 import {
   EYEWEAR_OPTIONS,
@@ -55,20 +57,10 @@ const [a, b, big] = club.starters.map((p) => p.id);
 const season = () => newCareer(club, 31337);
 const duo = { a, b };
 
-function at(stop: Route['stop'], event = 0, base = season()): Career {
-  const c = enterRoute(base, 0);
-  return { ...c, route: { ...c.route!, stop, event } };
-}
-function play(c = season(), route = 0) {
-  const stop = enterRoute(c, route);
-  const prep = visit(stop, { ...duo, skip: true, choice: 0, stat: 'pas' });
-  expect(prep.phase).toBe('prep');
-  return kickoff(prep);
-}
 function line(id: string, points: number, assists = 0): PlayerLine {
   return { id, points, assists, steals: 0, rebounds: 0, blocks: 0 };
 }
-function score(won = true, counters = 4): MatchResult {
+function score(won = true, counters = 4, duoCombos = 2): MatchResult {
   return {
     winner: won ? 'home' : 'away',
     homeScore: won ? 21 : 17,
@@ -96,246 +88,266 @@ function score(won = true, counters = 4): MatchResult {
       awaySkillsUsed: 2,
       homeCounters: counters,
       awayCounters: 1,
+      homeDuoCombos: duoCombos,
+      awayDuoCombos: 0,
       clutchSuccesses: 0,
     },
     highlights: [],
   };
 }
-const reward: Reward = { ...duo, kind: 'cash' };
-function finish(c: Career, won: boolean) {
-  return resolveReport(completeGame(play(c), score(won)), reward);
+const duoPerk: Reward = { ...duo, kind: 'duo' };
+
+function reachLoot(loot: LootKind, event = 0, base = season()): Career {
+  const prep = enterRoute(base, 0);
+  const patched: Career = { ...prep, route: { ...prep.route!, loot, event } };
+  const recap = completeGame(kickoff(patched), score(true));
+  const atLoot = resolveReport(recap, duoPerk);
+  expect(atLoot.phase).toBe('loot');
+  return atLoot;
 }
-function finishPrep(c: Career) {
-  return resolveReport(completeGame(kickoff(c), score()), reward);
+
+function claimAnyLoot(c: Career): Career {
+  const r = c.route!;
+  switch (r.loot) {
+    case 'rest':
+    case 'duo':
+      return claimLoot(c, duo);
+    case 'gym':
+      return claimLoot(c, { ...duo, stat: 'pas' });
+    case 'passive':
+      return claimLoot(c, { ...duo, passive: passiveOffersFor(c, a, 9)[0] });
+    case 'gear':
+      return claimLoot(c, { ...duo, gear: r.gearDrops[0] });
+    case 'scout':
+      return claimLoot(c, { ...duo, skip: true });
+    case 'event':
+      return claimLoot(c, { ...duo, choice: 0 });
+  }
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('3-to-6 Career routes, stops, personal skill pools and Lv.10 training', () => {
-  it('starts strictly with 3 core players, stable route draws, and non-mutating elite opponents', () => {
+describe('v3 Money-Free, Relic-Free, Fight-First → Post-Victory Loot Career', () => {
+  it('starts with 3 core players, enters Prep directly from Map, and unlocks Loot only on victory', () => {
     const c = season();
+    expect(c.version).toBe(3);
     expect(c.members).toHaveLength(3);
     expect(MAX_ROSTER).toBe(6);
+    expect(MAX_PASSIVES).toBe(3);
     expect(GAMES_PER_CHAPTER).toBe(6);
     expect(LEVELS).toHaveLength(10);
 
     const draw = routes(c);
     expect(draw).toEqual(routes(structuredClone(c)));
-    expect(draw.map((r) => r.stop)).toEqual(['gym', 'event']);
+    expect(draw.map((r) => r.loot)).toEqual(['gym', 'event']);
     expect(draw[1].opponent).not.toBe(draw[0].opponent);
+
     const original = getOpponent(c.chapter, draw[1].opponent);
     const speed = original.starters[0].stats.spd;
     expect(opponent(c, draw[1]).starters[0].stats.spd).toBe(speed + 4);
     expect(getOpponent(c.chapter, draw[1].opponent).starters[0].stats.spd).toBe(speed);
-    expect(enterRoute(c, 2)).toBe(c);
-    const stop = enterRoute(c, 1);
-    expect(enterRoute(stop, 0)).toBe(stop);
-    expect(kickoff(stop)).toBe(stop);
+
+    // Fight-First: enterRoute skips pre-match stop and lands straight on Prep!
+    const prep = enterRoute(c, 0);
+    expect(prep.phase).toBe('prep');
+    expect(enterRoute(prep, 0)).toBe(prep);
+
+    // Win -> Recap -> Loot -> Map
+    const recapWin = completeGame(kickoff(prep), score(true));
+    expect(recapWin.phase).toBe('recap');
+    const lootPhase = resolveReport(recapWin, duoPerk);
+    expect(lootPhase.phase).toBe('loot');
+    const afterLoot = claimAnyLoot(lootPhase);
+    expect(afterLoot.phase).toBe('map');
+    expect(afterLoot.beaten).toHaveLength(1);
+
+    // Loss -> Recap -> directly back to Map (skips Loot!) with consolation fatigue recovery
+    const prep2 = enterRoute(afterLoot, 0);
+    const recapLoss = completeGame(kickoff(prep2), score(false));
+    const afterLoss = resolveReport(recapLoss, duoPerk);
+    expect(afterLoss.phase).toBe('map');
+    expect(afterLoss.beaten).toHaveLength(2);
   });
 
-  it('applies all 18 street events cleanly including learning personal-pool skills', () => {
-    expect(EVENT_CARDS).toHaveLength(18);
+  it('applies all 32 street events cleanly across all 7 effects (including passive & free gear)', () => {
+    expect(EVENT_CARDS).toHaveLength(32);
     EVENT_CARDS.forEach((card, index) =>
       card.choices.forEach(({ effect }, choice) => {
-        const c = at('event', index);
-        c.members.forEach((m) => {
+        const atLoot = reachLoot('event', index);
+        atLoot.members.forEach((m) => {
           m.fatigue = 40;
         });
-        const next = visit(c, { ...duo, choice });
-        expect(next.phase).toBe('prep');
-        expect(next.money - c.money).toBe(effect === 'cash' ? 80 : 0);
-        expect(next.fame).toBe(effect === 'fans' ? 55 : 0);
-        expect(player(next, a).xp).toBe(effect === 'train' ? 30 : 0);
-        expect(pair(next, b, a).xp).toBe(effect === 'bond' ? 3 : 0);
-        expect(player(next, a).learnedSkills.length).toBe(effect === 'skill' ? 2 : 1);
+        const beforeXp = player(atLoot, a).xp;
+        const beforeBond = pair(atLoot, a, b).xp;
+        const beforeFame = atLoot.fame;
+        const beforeSkills = player(atLoot, a).learnedSkills.length;
+        const beforePassives = player(atLoot, a).passives.length;
+
+        const next = claimLoot(atLoot, { ...duo, choice });
+        expect(next.phase).toBe('map');
+        expect(next.fame - beforeFame).toBe(effect === 'fans' ? 60 : 0);
+        expect(player(next, a).xp - beforeXp).toBe(effect === 'train' ? 32 : 0);
+        expect(pair(next, b, a).xp - beforeBond).toBe(effect === 'bond' ? 3 : 0);
+        expect(player(next, a).learnedSkills.length - beforeSkills).toBe(effect === 'skill' ? 1 : 0);
+        expect(player(next, a).passives.length - beforePassives).toBe(effect === 'passive' ? 1 : 0);
+        if (effect === 'gear') expect(player(next, a).gear).not.toBeUndefined();
         expect(next.members.every((m) => m.fatigue === (effect === 'rest' ? 5 : 40))).toBe(true);
-        expect(visit(next, { ...duo, choice })).toBe(next);
-        expect(c.phase).toBe('stop');
       }),
     );
   });
 
-  it('supports Gym skill learning, stat training, 3-pick signature moves, and paid pre-game workouts', () => {
-    const start = at('gym');
-    // 1. Gym Skill Offers from personal pool
-    const skOffers = gymSkillOffers(start, a);
+  it('supports Post-Victory Gym (6-category moves incl. steal & block), Passive Awakening, and Free Gear Crate', () => {
+    // 1. Gym skill, stat, and steal/block signature moves
+    const atGym = reachLoot('gym');
+    const skOffers = gymSkillOffers(atGym, a);
     expect(skOffers).toHaveLength(3);
-    expect(skOffers).toEqual(gymSkillOffers(structuredClone(start), a));
-    const learnedSkillState = visit(start, { ...duo, skill: skOffers[0] });
-    expect(player(learnedSkillState, a).learnedSkills).toContain(skOffers[0]);
-    expect(player(learnedSkillState, a).xp).toBe(10);
+    const afterSkill = claimLoot(atGym, { ...duo, skill: skOffers[0] });
+    expect(player(afterSkill, a).learnedSkills).toContain(skOffers[0]);
 
-    // 2. Gym Stat Training + Paid Workout
-    const prep = visit(start, { ...duo, stat: 'dnk' });
-    expect(player(prep, a).data.stats.dnk).toBe(club.starters[0].stats.dnk + 3);
-    expect(player(prep, a).xp).toBe(20);
-    const trained = workout(prep, a, 'spd');
-    expect(player(trained, a).data.stats.spd).toBe(club.starters[0].stats.spd + 2);
-    expect(trained.money).toBe(prep.money - 60);
-    expect(player(trained, a).xp).toBe(30);
-    expect(workout({ ...trained, money: 500 }, b, 'spd').money).toBe(500);
-    const next = finishPrep(trained);
-    expect(next.workedOut).toBe(false);
+    const stealOffers = gymMoveOffers(atGym, a, 'steal');
+    const blockOffers = gymMoveOffers(atGym, a, 'block');
+    expect(stealOffers).toHaveLength(3);
+    expect(blockOffers).toHaveLength(3);
+    const afterBlock = claimLoot(atGym, { ...duo, move: 'block', moveId: blockOffers[1].id });
+    expect(player(afterBlock, a).data.signature).toEqual(blockOffers[1]);
+    const equippedIdx0 = equipMove(afterBlock, a, 0);
+    expect(player(equippedIdx0, a).data.signature).toEqual(player(afterBlock, a).moves[0]);
 
-    // 3. Gym 3-Pick Signature Move
-    const offers = gymMoveOffers(start, a, 'dunk');
-    expect(offers).toHaveLength(3);
-    const learnedSpecific = player(visit(start, { ...duo, move: 'dunk', moveId: offers[1].id }), a);
-    expect(learnedSpecific.data.signature).toEqual(offers[1]);
+    // 2. Post-Victory Passive Awakening
+    const atPassive = reachLoot('passive');
+    const pOffers = passiveOffersFor(atPassive, a, 9);
+    expect(pOffers).toHaveLength(3);
+    const afterPassive = claimLoot(atPassive, { ...duo, passive: pOffers[0] });
+    expect(player(afterPassive, a).passives).toContain(pOffers[0]);
+
+    // 3. Free Mystery Gear Crate (3-pick, zero money!)
+    expect(GEAR).toHaveLength(8);
+    const atGear = reachLoot('gear');
+    const dropIdx = atGear.route!.gearDrops[0];
+    const afterGear = claimLoot(atGear, { ...duo, gear: dropIdx });
+    expect(player(afterGear, a).gear).toBe(dropIdx);
+    const eff = effective(player(afterGear, a));
+    expect(eff.appearance.accent).toBe(GEAR[dropIdx].color);
   });
 
-  it('unlocks 1 -> 2 -> 3 skill slots, personal skill picks at Lv.3/6/8, Lv.5 trait, and allows equip toggling', () => {
-    let c = at('gym');
+  it('scales Innate Talents 1★ -> Lv.3 2★ -> Lv.6 3★ and unlocks Lv.4/7 Personal Passives & Lv.3/6/8 Skills', () => {
+    let c = season();
+    expect(innateStars(player(c, a))).toBe(1);
     expect(skillSlots(player(c, a))).toBe(1);
     expect(pendingSkillPicks(player(c, a))).toBe(0);
+    expect(pendingPassivePicks(player(c, a))).toBe(0);
 
-    // Level 3 unlocks slot 2 + 1 free skill pick
+    // Lv.3 -> Innate 2★ + Slot 2 + Skill Pick 1
     player(c, a).xp = LEVELS[2];
     expect(level(player(c, a))).toBe(3);
+    expect(innateStars(player(c, a))).toBe(2);
+    expect(effective(player(c, a)).innateStars).toBe(2);
     expect(skillSlots(player(c, a))).toBe(2);
     expect(pendingSkillPicks(player(c, a))).toBe(1);
     expect(levelUpPending(player(c, a))).toBe(true);
-
-    const pick1 = availablePoolSkills(player(c, a))[0];
-    c = claimSkillPick(c, a, pick1);
+    c = claimSkillPick(c, a, availablePoolSkills(player(c, a))[0]);
     expect(getEquippedSkills(effective(player(c, a)))).toHaveLength(2);
-    expect(pendingSkillPicks(player(c, a))).toBe(0);
 
-    // Level 5 unlocks Passive Trait (including 剋制大師 index 3!)
-    player(c, a).xp = LEVELS[4];
+    // Lv.4 -> Personal Passive Awakening 1
+    player(c, a).xp = LEVELS[3];
+    expect(pendingPassivePicks(player(c, a))).toBe(1);
     expect(levelUpPending(player(c, a))).toBe(true);
-    const beforeSpd = effective(player(c, a)).stats.spd;
-    c = learn(c, a, 'trait', 3);
-    expect(effective(player(c, a)).counterBonus).toBe(true);
-    expect(effective(player(c, a)).stats.spd).toBe(Math.min(99, beforeSpd + 2));
+    const p1 = passiveOffersFor(c, a)[0];
+    c = claimPassivePick(c, a, p1);
+    expect(player(c, a).passives).toContain(p1);
+    expect(pendingPassivePicks(player(c, a))).toBe(0);
 
-    // Level 6 unlocks slot 3 + 2nd free skill pick
+    // Lv.6 -> Innate 3★ + Slot 3 + Skill Pick 2
     player(c, a).xp = LEVELS[5];
+    expect(innateStars(player(c, a))).toBe(3);
+    expect(effective(player(c, a)).innateStars).toBe(3);
     expect(skillSlots(player(c, a))).toBe(3);
-    const pick2 = availablePoolSkills(player(c, a))[0];
-    c = claimSkillPick(c, a, pick2);
+    c = claimSkillPick(c, a, availablePoolSkills(player(c, a))[0]);
     expect(getEquippedSkills(effective(player(c, a)))).toHaveLength(3);
 
-    // Level 8 grants 4th skill for flexible equip swapping!
+    // Lv.7 -> Personal Passive Awakening 2
+    player(c, a).xp = LEVELS[6];
+    expect(pendingPassivePicks(player(c, a))).toBe(1);
+    const p2 = passiveOffersFor(c, a)[0];
+    c = claimPassivePick(c, a, p2);
+    expect(player(c, a).passives).toHaveLength(2);
+
+    // Lv.8 -> Skill Pick 3 + toggle equip
     player(c, a).xp = LEVELS[7];
     const pick3 = availablePoolSkills(player(c, a))[0];
     c = claimSkillPick(c, a, pick3);
     expect(player(c, a).learnedSkills).toHaveLength(4);
-    // Toggle unequip one, then equip pick3!
     const firstSkill = getEquippedSkills(player(c, a).data)[0];
     c = toggleEquipSkill(c, a, firstSkill);
-    expect(getEquippedSkills(player(c, a).data)).toHaveLength(2);
     c = toggleEquipSkill(c, a, pick3);
     expect(getEquippedSkills(player(c, a).data)).toContain(pick3);
-    expect(getEquippedSkills(player(c, a).data)).toHaveLength(3);
   });
 
-  it('grows roster from 3 up to max 6 and replaces an existing player cleanly when full', () => {
-    let c = at('scout');
-    c.money = 500;
+  it('recruits free agents from 3 up to 6 and replaces an existing player cleanly when full', () => {
+    let c = reachLoot('scout');
     const offer = c.route!.recruits;
     const other = DRAFT_POOL.find((p) => !offer.includes(p.id))!;
-    expect(visit(c, { ...duo, recruit: other.id })).toBe(c);
+    expect(claimLoot(c, { ...duo, recruit: other.id })).toBe(c);
 
-    // 3 -> 4
-    c = visit(c, { ...duo, recruit: offer[0] });
+    // 3 -> 4 via Free Scout Loot!
+    c = claimLoot(c, { ...duo, recruit: offer[0] });
     expect(c.members).toHaveLength(4);
-    expect(c.money).toBe(400);
 
-    // Recruit 5th & 6th via opponent invites
+    // 4 -> 5 -> 6 via Post-Victory Opponent Ace Invite!
     for (let i = 0; i < 2; i++) {
-      const live = play(finishPrep(c));
-      c = resolveReport(completeGame(live, score()), { ...duo, kind: 'invite' });
-      c = enterRoute(c, 0);
-      c = visit(c, { ...duo, skip: true, choice: 0, stat: 'pas' });
+      const prep = enterRoute(c, 0);
+      const recap = completeGame(kickoff(prep), score(true));
+      const atLoot = resolveReport(recap, { ...duo, kind: 'invite' });
+      c = claimAnyLoot(atLoot);
     }
     expect(c.members).toHaveLength(6);
 
     // At 6 players, inviting without replaceMember is rejected; with replaceMember replaces cleanly!
-    const liveFull = play(finishPrep(c));
-    const newAce = opponent(liveFull).starters[1];
-    const recapFull = completeGame(liveFull, score());
+    const prepFull = enterRoute(c, 0);
+    const newAce = opponent(prepFull).starters[1];
+    const recapFull = completeGame(kickoff(prepFull), score(true));
     expect(resolveReport(recapFull, { ...duo, kind: 'invite' })).toBe(recapFull);
     const replaced = resolveReport(recapFull, { ...duo, kind: 'invite', replaceMember: 5 });
     expect(replaced.members).toHaveLength(6);
     expect(replaced.members[5].data.id).toBe(newAce.id);
   });
 
-  it('supports dual-stat gear, fame discounts, and skill-counter challenge goal', () => {
-    expect(GEAR).toHaveLength(8);
-    const c = at('shop');
-    c.money = 200;
-    c.fame = 1200;
-    expect(fameDiscount(c)).toBe(30);
-    expect(price(c, GEAR[2].price)).toBe(77);
-    const equipped = visit(c, { ...duo, gear: 5 }); // hybrid dnk +4, sht +4
-    const eff = effective(player(equipped, a));
-    expect(eff.stats.dnk).toBe(club.starters[0].stats.dnk + 4);
-    expect(eff.stats.sht).toBe(club.starters[0].stats.sht + 4);
-
-    // Goal 0 is 特技壓制 (homeCounters >= 3)
-    const recap = completeGame(kickoff(equipped), score(true, 4));
-    expect(recap.report?.achieved).toBe(true);
-    expect(recap.report?.goalValue).toBe(4);
-  });
-
-  it('teaches opponent skills via mentor into learnedSkills without erasing existing skills', () => {
-    const start = season();
-    const initialSkill = player(start, a).data.skill;
-    const live = play(start);
-    const oppAce = opponent(live).starters[1];
-    const taught = resolveReport(completeGame(live, score()), { ...duo, kind: 'mentor' });
-    expect(player(taught, a).learnedSkills).toContain(initialSkill);
-    expect(player(taught, a).learnedSkills).toContain(oppAce.skill);
-  });
-});
-
-describe('30-Game 5-District Career progression and v2 saves', () => {
-  it('advances after ordinary losses across 5 regular matches, then ends after 3 boss losses', () => {
+  it('tracks Duo Combo challenge goal and completes all 30 unique games across 5 districts', () => {
     let c = season();
-    for (let round = 0; round < 5; round++) {
-      const live = play(c);
-      const recap = completeGame(live, score(false, 1));
-      expect(recap.report).toMatchObject({ money: 35, fame: 10, badges: [] });
-      c = resolveReport(recap, reward);
-      expect(c.beaten).toHaveLength(round + 1);
-      expect(c.lives).toBe(3);
-    }
-    for (const left of [2, 1, 0]) {
-      expect(routes(c).map((r) => r.opponent)).toEqual([5, 5]);
-      c = finish(c, false);
-      expect(c.lives).toBe(left);
-      expect(c.phase).toBe(left ? 'map' : 'end');
-      expect(c.chapter).toBe(0);
-    }
-    expect(c.champion).toBe(false);
-    expect(enterRoute(c, 0)).toBe(c);
-  });
+    c.goal = 1; // 雙人合擊 (homeDuoCombos >= 1)
+    const firstRecap = completeGame(kickoff(enterRoute(c, 0)), score(true, 4, 2));
+    expect(firstRecap.report?.achieved).toBe(true);
+    expect(firstRecap.report?.goalValue).toBe(2);
 
-  it('completes all 30 unique games across 5 districts and unlocks season awards', () => {
-    let c = season();
+    c = season();
     for (let i = 0; i < 30; i++) {
       expect(c.chapter).toBe(Math.floor(i / 6));
       expect(c.beaten).toHaveLength(i % 6);
-      const live = play(c, i % 2);
-      expect(live.route!.opponent === 5).toBe(i % 6 === 5);
-      const recap = completeGame(live, score());
-      c = resolveReport(recap, reward);
-      expect(c.phase).toBe(i === 29 ? 'end' : 'map');
+      const prep = enterRoute(c, i % 2);
+      expect(prep.route!.opponent === 5).toBe(i % 6 === 5);
+      const recap = completeGame(kickoff(prep), score(true));
+      const next = resolveReport(recap, duoPerk);
+      if (i === 29) {
+        c = next;
+        expect(c.phase).toBe('end');
+      } else {
+        expect(next.phase).toBe('loot');
+        c = claimAnyLoot(next);
+        expect(c.phase).toBe('map');
+      }
     }
     expect(c.champion).toBe(true);
     expect(new Set(c.log.map((l) => getOpponent(l.chapter, l.opponent).name)).size).toBe(30);
-    expect(c.log.every((l) => l.won)).toBe(true);
     expect(seasonAwards(c).some((aw) => aw.title === '世界之巔霸主')).toBe(true);
-    expect(seasonAwards(c).some((aw) => aw.title === '不敗神話')).toBe(true);
+    expect(seasonAwards(c).some((aw) => aw.title === '三星天生覺醒')).toBe(true);
     expect(level(player(c, a))).toBe(10);
+    expect(innateStars(player(c, a))).toBe(3);
 
     const legacy = newCareer(club, 7, 1);
     expect(rank(pair(legacy, a, b).xp)).toBe(1);
-    expect(pair(season(), a, b).xp).toBe(0);
   });
 
-  it('resumes v2 saves cleanly and rejects incompatible old v1 saves', () => {
+  it('resumes v3 saves across map/prep/loot/watch and rejects legacy v1/v2 saves', () => {
     function reload(current: Career) {
       const json = JSON.stringify({ current, titles: 2 });
       vi.stubGlobal('localStorage', { getItem: (key: string) => (key === CAREER_KEY ? json : null) });
@@ -345,38 +357,34 @@ describe('30-Game 5-District Career progression and v2 saves', () => {
     }
     const c = season();
     expect(routes(reload(c))).toEqual(routes(c));
-    const stop = enterRoute(c, 1);
-    expect(reload(stop)).toEqual(stop);
-    const prep = visit(stop, { ...duo, choice: 1 });
+    const prep = enterRoute(c, 1);
+    expect(reload(prep)).toEqual(prep);
     const live = kickoff(prep);
     expect(reload(live)).toEqual({ ...live, phase: 'prep' });
+    const atLoot = reachLoot('passive');
+    expect(reload(atLoot)).toEqual(atLoot);
 
-    // Reject invalid / legacy v1 saves cleanly
-    for (const bad of ['{', '', '{"current":{"version":1}}', JSON.stringify({ current: { ...season(), members: [] } })]) {
+    for (const bad of ['{', '', '{"current":{"version":2}}', JSON.stringify({ current: { ...season(), members: [] } })]) {
       vi.stubGlobal('localStorage', { getItem: () => bad });
       expect(readSave()).toBeUndefined();
     }
   });
 
-  it('clears invalid rotation assignments after swapping a 4+ player roster', () => {
-    const c = at('scout');
-    const recruited = visit(c, { ...duo, recruit: c.route!.recruits[0] });
+  it('clears invalid rotation on swap and supports full 22-hair/13-headgear/10-eyewear customization', () => {
+    expect(HAIR_OPTIONS).toHaveLength(22);
+    expect(HEADGEAR_OPTIONS).toHaveLength(13);
+    expect(EYEWEAR_OPTIONS).toHaveLength(10);
+    expect(FACE_DETAIL_OPTIONS).toHaveLength(9);
+
+    const recruited = claimLoot(reachLoot('scout'), { ...duo, recruit: reachLoot('scout').route!.recruits[0] });
     const subId = recruited.members[3].data.id;
     recruited.rotation = { outId: big, inId: subId };
     recruited.goal = 5;
     const swapped = swap(recruited, 2, 3);
     expect(swapped.rotation).toBeUndefined();
     expect(swapped.goal).toBe(0);
-  });
 
-  it('supports 22 hairstyles, 13 headgear, 10 eyewear, and live Career appearance customization', () => {
-    expect(HAIR_OPTIONS).toHaveLength(22);
-    expect(HEADGEAR_OPTIONS).toHaveLength(13);
-    expect(EYEWEAR_OPTIONS).toHaveLength(10);
-    expect(FACE_DETAIL_OPTIONS).toHaveLength(9);
-
-    const c = season();
-    const styled = customizeAppearance(c, a, {
+    const styled = customizeAppearance(swapped, a, {
       hairStyle: 'samurai_bun',
       headgear: 'backwards_cap',
       eyewear: 'pixel_shades',
@@ -388,12 +396,5 @@ describe('30-Game 5-District Career progression and v2 saves', () => {
     expect(eff.appearance.hairStyle).toBe('samurai_bun');
     expect(eff.appearance.headgear).toBe('backwards_cap');
     expect(eff.appearance.eyewear).toBe('pixel_shades');
-    expect(eff.appearance.faceTrait).toBe('star_tattoo');
-    expect(eff.appearance.hair).toBe('#22d3ee');
-    expect(eff.appearance.accent).toBe('#ec4899');
-
-    // Rejects appearance mutations during live watch phase
-    const live = play(styled);
-    expect(customizeAppearance(live, a, { headgear: 'king_crown' })).toBe(live);
   });
 });

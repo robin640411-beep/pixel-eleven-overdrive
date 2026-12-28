@@ -638,7 +638,7 @@ export const CHAPTERS: Chapter[] = [
   ),
 ];
 
-export type EventEffect = 'rest' | 'train' | 'bond' | 'cash' | 'fans' | 'skill';
+export type EventEffect = 'rest' | 'train' | 'bond' | 'fans' | 'skill' | 'passive' | 'gear';
 export interface EventCard {
   title: string;
   text: string;
@@ -656,10 +656,10 @@ export const EVENT_CARDS: EventCard[] = [
   },
   {
     title: '收攤前的宵夜',
-    text: '夜市老闆端出一鍋熱湯，說球衣穿著就別客氣，後場也正好缺人手。',
+    text: '夜市老闆端出一鍋熱湯，說球衣穿著就別客氣，還送上一盒珍藏球鞋！',
     choices: [
-      { label: '圍桌開飯', desc: '隊友搶到話筒，開始模仿教練的場邊慶祝手勢。', effect: 'bond' },
-      { label: '換上圍裙', desc: '收完最後幾桌，老闆把工錢塞進球袋。', effect: 'cash' },
+      { label: '圍桌開飯聊球', desc: '隊友互相吐槽場上糗事，默契在笑聲裡升溫。', effect: 'bond' },
+      { label: '收下老闆戰利鞋盒', desc: '打開木盒竟是一雙全新品相的街球神裝！', effect: 'gear' },
     ],
   },
   {
@@ -674,72 +674,72 @@ export const EVENT_CARDS: EventCard[] = [
     title: '雨棚下的邀請',
     text: '午後大雨把大家困在球場邊。隔壁隊丟來一顆球，想在雨棚下比運球。',
     choices: [
-      { label: '接下挑戰', desc: '棚下空間窄，換手時更得保護好球。', effect: 'train' },
-      { label: '交換絕活', desc: '拿自家假動作換對手的壓箱特技訣竅。', effect: 'skill' },
+      { label: '接下對抗挑戰', desc: '棚下空間窄，在壓迫下激發出全新被動直覺！', effect: 'passive' },
+      { label: '交換壓箱絕活', desc: '拿自家假動作換對手的專屬特技訣竅。', effect: 'skill' },
     ],
   },
   {
     title: '鞋店的空櫥窗',
-    text: '新開的球鞋店想借球隊拍宣傳照。攝影師在問，今天誰站中間？',
+    text: '新開的球鞋店想借球隊拍宣傳照。店長說拍完直接挑一雙裝備帶走！',
     choices: [
-      { label: '讓街坊入鏡', desc: '把相片做成海報，分給常在場邊加油的鄰居。', effect: 'fans' },
-      { label: '接球鞋型錄', desc: '老闆包下整個下午，連磨破的舊鞋都算道具費。', effect: 'cash' },
+      { label: '讓街坊一起入鏡', desc: '把相片做成海報分給鄰居，全街區粉絲大增。', effect: 'fans' },
+      { label: '挑一雙限量戰靴', desc: '球鞋店長豪氣贊助一件全隊任穿的實戰神裝。', effect: 'gear' },
     ],
   },
   {
     title: '迷路的接駁車',
-    text: '司機開錯了交流道，窗外是一片安靜的海。距離報到還有充裕時間。',
+    text: '司機開錯了交流道，窗外是一片安靜的海。距離下一戰還有充裕時間。',
     choices: [
-      { label: '海邊放空', desc: '脫下球鞋，讓海風慢慢吹散腿上的痠意。', effect: 'rest' },
-      { label: '沙灘接力', desc: '找來漂流木當折返點，練練沙地起步。', effect: 'train' },
+      { label: '海邊吹風放空', desc: '脫下球鞋踩沙灘，讓海風吹散腿上的痠意。', effect: 'rest' },
+      { label: '沙灘折返接力', desc: '找來漂流木當折返點，在沙地練出驚人爆發！', effect: 'train' },
     ],
   },
   {
     title: '褪色的特技筆記',
-    text: '清理置物櫃時翻出一本舊街球筆記，上頭畫滿前輩的破招圖解。',
+    text: '清理置物櫃時翻出一本舊街球筆記，上頭畫滿前輩的破招與合擊圖解。',
     choices: [
-      { label: '一起實戰演練', desc: '大家兩兩拆招，這才更懂彼此的出手節奏。', effect: 'bond' },
-      { label: '請前輩解題', desc: '前輩親自下場示範失傳絕技，領悟新招！', effect: 'skill' },
+      { label: '雙人實戰演練', desc: '兩人照著筆記跑位拆招，雙人合體默契飆升！', effect: 'bond' },
+      { label: '請前輩解題傳藝', desc: '前輩親自下場示範失傳絕技，領悟全新特技！', effect: 'skill' },
     ],
   },
   {
     title: '深夜球評來電',
     text: '電台臨時缺來賓。主持人壓低聲音問，你們能趕到錄音室嗎？',
     choices: [
-      { label: '開放聽眾點名', desc: '讓聽眾打進來，替每位球員吹一波彩虹屁。', effect: 'fans' },
-      { label: '改約白天', desc: '把手機轉成靜音，今晚誰都別想吵醒全隊。', effect: 'rest' },
+      { label: '開放聽眾點名', desc: '讓聽眾打進來吹爆全隊，聲望瞬間暴衝！', effect: 'fans' },
+      { label: '婉拒好好睡覺', desc: '把手機轉成靜音，今晚誰都別想吵醒全隊。', effect: 'rest' },
     ],
   },
   {
     title: '散場後的看台',
-    text: '工作人員還在收折疊椅。看台頂端，幾名隊員悄悄重看剛才的比賽。',
+    text: '工作人員還在收折疊椅。看台頂端，幾名隊員悄悄重看剛才的比賽錄影。',
     choices: [
-      { label: '一起翻看影片', desc: '讓每個人挑出最欣賞隊友的那個回合。', effect: 'bond' },
-      { label: '接手撤場工作', desc: '把折疊椅搬上車，領走場館的臨時工資。', effect: 'cash' },
+      { label: '一起檢討連線', desc: '每個人挑出最欣賞搭檔的那個回合，羈絆更深。', effect: 'bond' },
+      { label: '分析對位悟出心法', desc: '反覆慢放防守站位，意外覺醒一項個人被動技！', effect: 'passive' },
     ],
   },
   {
     title: '街角錄影師',
     text: '背著攝影機的老熟人拍到漂亮的空中換手，問你打算怎麼用這段畫面。',
     choices: [
-      { label: '逐格拆招', desc: '慢放起跳到收球的片段，現場領悟全新特技！', effect: 'skill' },
-      { label: '剪成街球短片', desc: '保留場邊孩子歡呼的原音，讓全城看看這一球。', effect: 'fans' },
+      { label: '逐格拆解動作', desc: '慢放起跳到收球的片段，現場領悟全新特技！', effect: 'skill' },
+      { label: '剪成爆紅短片', desc: '保留場邊孩子歡呼的原音，讓全城看看這一球。', effect: 'fans' },
     ],
   },
   {
     title: '明早的空檔',
     text: '場地管理員傳來訊息，明早球館沒人預約，鑰匙就放在老地方。',
     choices: [
-      { label: '加開晨練', desc: '趁球場清靜，把個人體能與投籃練到極致。', effect: 'train' },
-      { label: '承接企業包場', desc: '陪來打友誼賽的上班族暖身，收下教學費。', effect: 'cash' },
+      { label: '加開魔鬼晨練', desc: '趁球場清靜，把個人體能與投籃經驗衝上高峰。', effect: 'train' },
+      { label: '專心打磨本能', desc: '反覆演練關鍵球節奏，領悟一項強力被動技！', effect: 'passive' },
     ],
   },
   {
     title: '客房只剩大通鋪',
     text: '旅店老闆拿出厚厚的棉被。遠征至今，難得所有人都不用趕行程。',
     choices: [
-      { label: '熄燈講糗事', desc: '隊長帶頭說起第一次把球投進自家籃框的往事。', effect: 'bond' },
-      { label: '睡到自然醒', desc: '把隔天的鬧鐘都關掉，讓疲累的雙腿放假。', effect: 'rest' },
+      { label: '熄燈聊街頭糗事', desc: '隊長講起第一次把球投進自家籃框的往事，笑成一團。', effect: 'bond' },
+      { label: '睡到自然醒', desc: '把隔天的鬧鐘全關掉，讓疲累的雙腿徹底恢復。', effect: 'rest' },
     ],
   },
   {
@@ -747,47 +747,160 @@ export const EVENT_CARDS: EventCard[] = [
     text: '地下廢站牆上留著一塊空白水泥，街頭畫家遞來兩罐霓虹噴漆。',
     choices: [
       { label: '噴上全隊隊徽', desc: '過路的夜車乘客拍下牆面，全城社群一夜傳開。', effect: 'fans' },
-      { label: '研究前人留招', desc: '角落畫滿失傳的絕招分解圖，大夥當場開練。', effect: 'skill' },
+      { label: '研究前人留招', desc: '角落畫滿失傳絕招分解圖，當場悟出新特技！', effect: 'skill' },
     ],
   },
   {
     title: '港口夜市的投籃機',
-    text: '老闆掛出五百元懸賞，說從沒人能在三分鐘內把計分板投爆。',
+    text: '老闆掛出神裝大獎，說從沒人能在三分鐘內把計分板投到爆機！',
     choices: [
-      { label: '派王牌清台', desc: '清脆刷網聲引來整條街圍觀，獎金輕鬆落袋。', effect: 'cash' },
-      { label: '雙人接力刷分', desc: '一人撿球一人快出手，默契在倒數聲中越打越順。', effect: 'bond' },
+      { label: '派王牌清台贏裝備', desc: '清脆刷網聲引來整條街圍觀，免費抱走街球裝備！', effect: 'gear' },
+      { label: '雙人接力刷高分', desc: '一人撿球一人快出手，雙人默契在倒數聲中飆升。', effect: 'bond' },
     ],
   },
   {
     title: '暴雨裡的地下車庫',
     text: '雷雨灌滿戶外鐵網球場，管理員偷偷拉開了地下停車場的鐵捲門。',
     choices: [
-      { label: '回音牆練運球', desc: '低矮天花板逼得每個人把重心壓到極限，控球更穩。', effect: 'train' },
-      { label: '圍坐喝熱薑茶', desc: '聽著雨聲放鬆緊繃的雙腿，把狀態留給下一場硬仗。', effect: 'rest' },
+      { label: '回音牆練運球', desc: '低矮天花板逼出極限低重心，經驗大幅提升。', effect: 'train' },
+      { label: '圍坐喝熱薑茶', desc: '聽著雨聲放鬆緊繃雙腿，把狀態留給下一場硬仗。', effect: 'rest' },
     ],
   },
   {
     title: '街球紀錄片劇組',
-    text: '獨立導演想跟拍球隊一整個下午，問你們想拍熱血訓練還是日常互動。',
+    text: '獨立導演想跟拍球隊一整個下午，問你們想拍個人特寫還是街頭公益賽。',
     choices: [
-      { label: '拍絕招特寫', desc: '高速攝影機逼出最浮誇的起跳角度，意外悟出新絕招。', effect: 'skill' },
-      { label: '拍街頭慈善賽', desc: '拉小朋友上場打表演賽，全城粉絲數瞬間暴漲。', effect: 'fans' },
+      { label: '拍絕招高速特寫', desc: '攝影機逼出極限起跳角度，意外領悟一招新特技！', effect: 'skill' },
+      { label: '拍街頭慈善表演賽', desc: '拉小朋友上場互動，全城聲望瞬間暴漲！', effect: 'fans' },
     ],
   },
   {
-    title: '球鞋達人的改裝攤',
-    text: '老鞋匠在場邊擺滿氣墊和鞋帶，只要幫忙試跑實測就付測試費。',
+    title: '老鞋匠的改裝攤',
+    text: '老鞋匠在場邊擺滿碳板氣墊與霓虹護具，說只要幫忙實測就免費送！',
     choices: [
-      { label: '接下實測通告', desc: '跑完二十趟折返衝刺，順手把測試獎金收進球隊金庫。', effect: 'cash' },
-      { label: '趁機練衝刺步', desc: '老鞋匠一眼點出啟動步伐的破綻，個人實力大進。', effect: 'train' },
+      { label: '收下訂製實戰裝備', desc: '老鞋匠親手替球員量腳打造一件強悍街球神裝！', effect: 'gear' },
+      { label: '請教衝刺步法', desc: '老鞋匠一眼點出啟動破綻，全隊訓練效率大進。', effect: 'train' },
     ],
   },
   {
     title: '巨蛋外的熱身草坪',
-    text: '開賽前還有兩小時，星光巨蛋外已有不少遠道而來的老對手在場邊打招呼。',
+    text: '賽後陽光正好，星光巨蛋外已有不少慕名而來的街球好手在場邊致意。',
     choices: [
-      { label: '找老對手敘舊', desc: '大家互相打氣、複習一路走來的拿手配合，士氣更凝聚。', effect: 'bond' },
-      { label: '草地拉伸放鬆', desc: '閉上眼睛調整呼吸，把疲憊全留在更衣室外頭。', effect: 'rest' },
+      { label: '切磋交流悟心法', desc: '和高手交換實戰心得，激發全新個人被動技能！', effect: 'passive' },
+      { label: '草地拉伸放鬆', desc: '閉上眼睛調整呼吸，把疲憊全留在球場外頭。', effect: 'rest' },
+    ],
+  },
+  {
+    title: '天台霓虹斷電夜',
+    text: '屋頂球場突然大停電，只剩下遠處大樓的看板反光映在籃框上。',
+    choices: [
+      { label: '摸黑練空心手感', desc: '靠肌肉記憶聽刷網聲，直接覺醒強悍被動技能！', effect: 'passive' },
+      { label: '圍圈點手電筒聊天', desc: '兩名主力聊起彼此最怕的對手，默契更上一層。', effect: 'bond' },
+    ],
+  },
+  {
+    title: '退休傳奇的秘密特訓',
+    text: '一位戴著墨鏡的退休街球傳奇靠在鐵網外，主動遞上他的護腕與筆記。',
+    choices: [
+      { label: '繼承傳奇護具', desc: '這件身經百戰的裝備居然完美合身，屬性立刻大漲！', effect: 'gear' },
+      { label: '拜師學壓箱絕招', desc: '半小時一對一指導，讓球員學會一招全新特技！', effect: 'skill' },
+    ],
+  },
+  {
+    title: '街頭 DJ 派對夜',
+    text: '球場隔壁辦起免費街舞派對，DJ 認出你們的球衣，邀請全隊上台！',
+    choices: [
+      { label: '上台秀一段花式球', desc: '全場掌聲雷動，球隊名號立刻傳遍整個街區！', effect: 'fans' },
+      { label: '跟著節拍做雙人步', desc: '兩名搭檔在重低音節奏裡練出不可思議的同步率！', effect: 'bond' },
+    ],
+  },
+  {
+    title: '清晨貨櫃碼頭慢跑',
+    text: '海風微涼，晨霧還沒散開，整條碼頭步道完全沒有路人。',
+    choices: [
+      { label: '負重階梯衝刺', desc: '一口氣衝完三百階貨櫃梯，經驗與體格暴升！', effect: 'train' },
+      { label: '吹海風慢走伸展', desc: '輕鬆散步舒緩乳酸堆積，疲勞一掃而空。', effect: 'rest' },
+    ],
+  },
+  {
+    title: '巷口冰果室的賭約',
+    text: '冰果室老闆說只要誰能半場一投就進，全隊免費吃芒果冰外加神祕禮！',
+    choices: [
+      { label: '半場logo神砲一擊入魂', desc: '全店歡呼！老闆笑著搬出珍藏的球鞋裝備盒！', effect: 'gear' },
+      { label: '大家一起吃冰慶功', desc: '冰涼退火，全隊身心徹底放鬆，疲勞大幅下降！', effect: 'rest' },
+    ],
+  },
+  {
+    title: '鐵網旁的雙打老搭檔',
+    text: '兩位合作二十年的街頭老伯正在打 2v2，一舉一動宛如心電感應。',
+    choices: [
+      { label: '請教雙人合體訣竅', desc: '兩位球員瞬間抓到雙人技節拍，羈絆大幅成長！', effect: 'bond' },
+      { label: '偷師老伯防守本能', desc: '看懂老伯預判傳球的小細節，覺醒全新被動技！', effect: 'passive' },
+    ],
+  },
+  {
+    title: '廢棄倉庫的彈簧地板',
+    text: '朋友帶你們找到一間鋪著舊體操彈簧墊的秘密倉庫，起跳像飛起來一樣！',
+    choices: [
+      { label: '狂練滯空暴扣動作', desc: '抓到滯空最高點的手感，立刻領悟一招新特技！', effect: 'skill' },
+      { label: '練空中平衡與落地', desc: '強化核心穩定度，個人實戰經驗暴漲！', effect: 'train' },
+    ],
+  },
+  {
+    title: '街頭潮牌快閃車',
+    text: '街球潮牌卡車停在街角發放試用樣品，品牌主理人一眼相中你們！',
+    choices: [
+      { label: '簽下街頭形象代言', desc: '整條街掛起你們的海報，聲望立刻翻倍成長！', effect: 'fans' },
+      { label: '試穿最新原型裝備', desc: '主理人把最頂級的測試裝備直接送給你們上場穿！', effect: 'gear' },
+    ],
+  },
+  {
+    title: '深夜拉麵攤的熱血對話',
+    text: '拉麵老闆是超級籃球迷，一邊甩麵一邊問你們下一區打算怎麼打。',
+    choices: [
+      { label: '熱湯補滿元氣', desc: '大口吃麵喝湯，全隊疲勞大幅消退！', effect: 'rest' },
+      { label: '兩人擊掌立誓奪冠', desc: '拉麵蒸氣裡約定一起打進巨蛋，搭檔羈絆飆升！', effect: 'bond' },
+    ],
+  },
+  {
+    title: '屋頂鴿群的干擾訓練',
+    text: '一大群鴿子突然飛過球場上空，大家必須在漫天翅膀裡保持專注。',
+    choices: [
+      { label: '練就極限大心臟', desc: '在混亂視線中依然冷靜出手，覺醒強大被動技！', effect: 'passive' },
+      { label: '挑戰快速出球傳導', desc: '瞬間找出縫隙把球塞進隊友懷裡，經驗大增！', effect: 'train' },
+    ],
+  },
+  {
+    title: '地下街機廳的舊主機',
+    text: '巷尾電玩店裡居然擺著一台 1993 年的經典 NBA JAM 雙框機台！',
+    choices: [
+      { label: '雙人合作破關機台', desc: '投一枚代幣聯手轟破最高分，兩人默契直線上升！', effect: 'bond' },
+      { label: '模仿遊戲裡的浮誇絕招', desc: '把街機裡的離譜招式搬進現實，領悟新特技！', effect: 'skill' },
+    ],
+  },
+  {
+    title: '球館管理員的失物招領',
+    text: '管理員打開塵封十年的鐵櫃，裡面竟然躺著好幾件無人認領的傳奇裝備！',
+    choices: [
+      { label: '挑一件合身的舊神裝', desc: '擦去灰塵竟然閃閃發亮，裝備後戰力飆升！', effect: 'gear' },
+      { label: '翻出前輩的體能秘笈', desc: '照著泛黃筆記調整呼吸法，領悟實用被動技！', effect: 'passive' },
+    ],
+  },
+  {
+    title: '街區小球迷的簽名會',
+    text: '一群剛放學的國中生拿著籃球和奇異筆追上來，眼睛閃閃發亮。',
+    choices: [
+      { label: '全隊留下來簽名合照', desc: '消息瞬間洗版社群，街頭聲望大幅提升！', effect: 'fans' },
+      { label: '現場開班教絕招', desc: '教學相長，自己示範時反而頓悟出更進階經驗！', effect: 'train' },
+    ],
+  },
+  {
+    title: '星空下的半場對決',
+    text: '決戰前夕夜空無雲，兩名主力相約在無人的球場投到最後一球。',
+    choices: [
+      { label: '合練最後一擊雙人戰術', desc: '在星光下反覆磨合，雙人羈絆與默契達巔峰！', effect: 'bond' },
+      { label: '靜坐冥想進入心流', desc: '放空思緒與籃框對話，覺醒全新個人被動技能！', effect: 'passive' },
     ],
   },
 ];
+

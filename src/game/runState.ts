@@ -1,11 +1,12 @@
-import { ALL_RELIC_IDS } from './data/relics';
+import { getPlayerInnate } from './data/innates';
+import { ALL_PASSIVE_IDS } from './data/passives';
 import { CUP_OPPONENTS, DRAFT_POOL, STARTER_CLUBS } from './data/roster';
 import type {
   ClubPreset,
   MatchResult,
   OpponentClub,
+  PassiveSkillId,
   PlayerData,
-  RelicId,
   TeamKit,
 } from './types';
 
@@ -36,20 +37,22 @@ export interface CupRunState {
   kit: TeamKit;
   starters: PlayerData[]; // 3 players [PG, WING, BIG]
   bench: PlayerData[]; // 2 players
-  relics: RelicId[];
   currentRound: number; // 1..4
   history: RunHistoryEntry[];
   draftCandidates: PlayerData[];
-  relicCandidates: RelicId[];
+  passiveCandidates: PassiveSkillId[];
   lastResult: MatchResult | null;
 }
 
-function clonePlayer(p: PlayerData): PlayerData {
+function clonePlayer(p: PlayerData, stars?: 1 | 2 | 3): PlayerData {
   return {
     ...p,
     stats: { ...p.stats },
     skills: p.skills ? [...p.skills] : undefined,
     learnableSkills: p.learnableSkills ? [...p.learnableSkills] : undefined,
+    passives: p.passives ? [...p.passives] : [],
+    innate: getPlayerInnate(p),
+    innateStars: stars ?? p.innateStars ?? 1,
     appearance: { ...p.appearance },
   };
 }
@@ -61,13 +64,12 @@ export function createNewCupRun(clubPreset: ClubPreset): CupRunState {
     clubName: clubPreset.name,
     clubEnName: clubPreset.enName,
     kit: { ...clubPreset.kit },
-    starters: clubPreset.starters.map(clonePlayer),
-    bench: clubPreset.bench.map(clonePlayer),
-    relics: [],
+    starters: clubPreset.starters.map((p) => clonePlayer(p, 1)),
+    bench: clubPreset.bench.map((p) => clonePlayer(p, 1)),
     currentRound: 1,
     history: [],
     draftCandidates: [],
-    relicCandidates: [],
+    passiveCandidates: [],
     lastResult: null,
   };
 }
@@ -77,7 +79,12 @@ export function getClubById(clubId: string): ClubPreset {
 }
 
 export function getCurrentOpponent(round: number): OpponentClub {
-  return CUP_OPPONENTS[Math.max(0, Math.min(CUP_OPPONENTS.length - 1, round - 1))];
+  const opp = CUP_OPPONENTS[Math.max(0, Math.min(CUP_OPPONENTS.length - 1, round - 1))];
+  const stars: 1 | 2 | 3 = round >= 4 ? 3 : round >= 2 ? 2 : 1;
+  return {
+    ...opp,
+    starters: opp.starters.map((p) => clonePlayer(p, stars)),
+  };
 }
 
 function shuffle<T>(arr: T[]): T[] {
@@ -91,12 +98,9 @@ function shuffle<T>(arr: T[]): T[] {
 
 export function rollDraftOffers(run: CupRunState): {
   players: PlayerData[];
-  relics: RelicId[];
+  passives: PassiveSkillId[];
 } {
-  const ownedIds = new Set([
-    ...run.starters.map((p) => p.id),
-    ...run.bench.map((p) => p.id),
-  ]);
+  const ownedIds = new Set([...run.starters.map((p) => p.id), ...run.bench.map((p) => p.id)]);
   const availablePlayers = DRAFT_POOL.filter((p) => !ownedIds.has(p.id));
   const weighted = shuffle(availablePlayers).sort((a, b) => {
     if (run.currentRound >= 2) {
@@ -105,12 +109,10 @@ export function rollDraftOffers(run: CupRunState): {
     return Math.random() - 0.5;
   });
 
-  const ownedRelics = new Set(run.relics);
-  const availableRelics = shuffle(ALL_RELIC_IDS.filter((r) => !ownedRelics.has(r)));
-
+  const nextStars: 1 | 2 | 3 = run.currentRound >= 3 ? 3 : 2;
   return {
-    players: weighted.slice(0, 3).map(clonePlayer),
-    relics: availableRelics.slice(0, 3),
+    players: weighted.slice(0, 3).map((p) => clonePlayer(p, nextStars)),
+    passives: shuffle([...ALL_PASSIVE_IDS]).slice(0, 3),
   };
 }
 
@@ -128,21 +130,11 @@ export function applyMatchFinished(run: CupRunState, result: MatchResult): CupRu
   };
 
   if (!won) {
-    return {
-      ...run,
-      screen: 'eliminated',
-      lastResult: result,
-      history: [...run.history, entry],
-    };
+    return { ...run, screen: 'eliminated', lastResult: result, history: [...run.history, entry] };
   }
 
   if (run.currentRound >= CUP_OPPONENTS.length) {
-    return {
-      ...run,
-      screen: 'champion',
-      lastResult: result,
-      history: [...run.history, entry],
-    };
+    return { ...run, screen: 'champion', lastResult: result, history: [...run.history, entry] };
   }
 
   const offers = rollDraftOffers(run);
@@ -152,7 +144,7 @@ export function applyMatchFinished(run: CupRunState, result: MatchResult): CupRu
     lastResult: result,
     history: [...run.history, entry],
     draftCandidates: offers.players,
-    relicCandidates: offers.relics,
+    passiveCandidates: offers.passives,
   };
 }
 
@@ -161,8 +153,8 @@ export function swapSquadSlots(
   from: { zone: 'starter' | 'bench'; index: number },
   to: { zone: 'starter' | 'bench'; index: number },
 ): CupRunState {
-  const starters = run.starters.map(clonePlayer);
-  const bench = run.bench.map(clonePlayer);
+  const starters = run.starters.map((p) => clonePlayer(p));
+  const bench = run.bench.map((p) => clonePlayer(p));
 
   const get = (loc: { zone: 'starter' | 'bench'; index: number }) =>
     loc.zone === 'starter' ? starters[loc.index] : bench[loc.index];
@@ -184,19 +176,17 @@ export function completeDraftSelection(
   run: CupRunState,
   pickedPlayer: PlayerData | null,
   replaceTarget: { zone: 'starter' | 'bench'; index: number } | null,
-  pickedRelic: RelicId,
+  pickedPassive: PassiveSkillId,
 ): CupRunState {
-  const starters = run.starters.map(clonePlayer);
-  const bench = run.bench.map(clonePlayer);
+  const nextRound = run.currentRound + 1;
+  const nextStars: 1 | 2 | 3 = nextRound >= 4 ? 3 : nextRound >= 2 ? 2 : 1;
+  const starters = run.starters.map((p) => clonePlayer(p, nextStars));
+  const bench = run.bench.map((p) => clonePlayer(p, nextStars));
 
   if (pickedPlayer && replaceTarget) {
-    if (replaceTarget.zone === 'starter') {
-      starters[replaceTarget.index] = clonePlayer(pickedPlayer);
-    } else {
-      bench[replaceTarget.index] = clonePlayer(pickedPlayer);
-    }
+    if (replaceTarget.zone === 'starter') starters[replaceTarget.index] = clonePlayer(pickedPlayer, nextStars);
+    else bench[replaceTarget.index] = clonePlayer(pickedPlayer, nextStars);
   } else {
-    // Street Hell Training: boost all 3 starters +5 all stats!
     for (let i = 0; i < starters.length; i++) {
       const s = starters[i].stats;
       starters[i] = {
@@ -212,14 +202,19 @@ export function completeDraftSelection(
     }
   }
 
+  // Grant the chosen Personal Passive to all 3 starters in quick Cup mode (up to 3 passives each)!
+  for (const p of starters) {
+    const cur = p.passives ?? [];
+    if (!cur.includes(pickedPassive)) p.passives = [...cur, pickedPassive].slice(-3);
+  }
+
   return {
     ...run,
     screen: 'locker',
     starters,
     bench,
-    relics: [...run.relics, pickedRelic],
-    currentRound: run.currentRound + 1,
+    currentRound: nextRound,
     draftCandidates: [],
-    relicCandidates: [],
+    passiveCandidates: [],
   };
 }

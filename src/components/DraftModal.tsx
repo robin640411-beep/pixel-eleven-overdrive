@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { ARCHETYPE_LABEL, getPlayerOverall, SKILL_META } from '../game/data/formations';
-import { RELICS } from '../game/data/relics';
+import { getPlayerInnate, innateDescForStars, starLabel } from '../game/data/innates';
+import { PASSIVE_SKILLS } from '../game/data/passives';
 import type { CupRunState } from '../game/runState';
-import type { PlayerData, RelicId } from '../game/types';
+import type { PassiveSkillId, PlayerData } from '../game/types';
 import { PortraitCanvas } from './PortraitCanvas';
 
 interface DraftModalProps {
@@ -10,12 +11,12 @@ interface DraftModalProps {
   onCompleteDraft: (
     pickedPlayer: PlayerData | null,
     replaceTarget: { zone: 'starter' | 'bench'; index: number } | null,
-    pickedRelic: RelicId,
+    pickedPassive: PassiveSkillId,
   ) => void;
 }
 
 export const DraftModal: React.FC<DraftModalProps> = ({ run, onCompleteDraft }) => {
-  const [step, setStep] = useState<'player' | 'replace' | 'relic'>('player');
+  const [step, setStep] = useState<'player' | 'replace' | 'passive'>('player');
   const [pickedPlayer, setPickedPlayer] = useState<PlayerData | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<{ zone: 'starter' | 'bench'; index: number } | null>(
     null,
@@ -29,16 +30,16 @@ export const DraftModal: React.FC<DraftModalProps> = ({ run, onCompleteDraft }) 
   const handleChooseTrainAll = () => {
     setPickedPlayer(null);
     setReplaceTarget(null);
-    setStep('relic');
+    setStep('passive');
   };
 
   const handleChooseReplace = (zone: 'starter' | 'bench', index: number) => {
     setReplaceTarget({ zone, index });
-    setStep('relic');
+    setStep('passive');
   };
 
-  const handleChooseRelic = (rid: RelicId) => {
-    onCompleteDraft(pickedPlayer, replaceTarget, rid);
+  const handleChoosePassive = (pid: PassiveSkillId) => {
+    onCompleteDraft(pickedPlayer, replaceTarget, pid);
   };
 
   return (
@@ -50,12 +51,12 @@ export const DraftModal: React.FC<DraftModalProps> = ({ run, onCompleteDraft }) 
         <h1 style={{ margin: '12px 0 6px', fontSize: 28 }}>
           {step === 'player' && '步驟 1 / 2：招募傳奇街球星（3 選 1）'}
           {step === 'replace' && `讓【${pickedPlayer?.name}】取代哪個位置？`}
-          {step === 'relic' && '步驟 2 / 2：選擇專屬街球徽章（3 選 1）'}
+          {step === 'passive' && '步驟 2 / 2：全先發覺醒個人被動技（3 選 1）'}
         </h1>
         <p style={{ margin: 0, color: '#cbd5e1', fontSize: 14 }}>
-          {step === 'player' && '在 3v3 賽場，補進一位王牌立刻徹底顛覆整支球隊的進攻火力！'}
+          {step === 'player' && '在 3v3 賽場，補進一位擁有專屬天生技的王牌立刻顛覆全場！'}
           {step === 'replace' && '點選 3 名先發或 2 名板凳中的任一席位完成替換'}
-          {step === 'relic' && '戰術徽章將疊加至星光巨蛋總決賽，打造你的無解流派！'}
+          {step === 'passive' && '每位先發同時覺醒此個人被動技能（且天生技星級同步晉升）！'}
         </p>
       </div>
 
@@ -65,6 +66,8 @@ export const DraftModal: React.FC<DraftModalProps> = ({ run, onCompleteDraft }) 
             {run.draftCandidates.map((p) => {
               const sk = SKILL_META[p.skill];
               const arch = ARCHETYPE_LABEL[p.archetype];
+              const inn = getPlayerInnate(p);
+              const stars = p.innateStars ?? 2;
               return (
                 <button
                   key={p.id}
@@ -84,7 +87,7 @@ export const DraftModal: React.FC<DraftModalProps> = ({ run, onCompleteDraft }) 
                     <PortraitCanvas player={p} kit={run.kit} size={66} />
                     <div>
                       <div style={{ fontSize: 19, fontWeight: 900 }}>
-                        {p.name} &ldquo;{p.nickname}&rdquo;
+                        {p.name}「{p.nickname}」
                       </div>
                       <div style={{ fontSize: 12, color: '#94a3b8' }}>
                         #{p.appearance.number}・{p.appearance.gender === 'female' ? '♀ 女子傳奇' : '♂ 男子傳奇'}
@@ -98,7 +101,20 @@ export const DraftModal: React.FC<DraftModalProps> = ({ run, onCompleteDraft }) 
                     </div>
                   </div>
 
-                  <p style={{ margin: 0, fontSize: 12, color: '#cbd5e1', lineHeight: 1.45 }}>{p.bio}</p>
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: '#fef3c7',
+                      background: 'rgba(15,23,42,0.75)',
+                      padding: '6px 8px',
+                      borderLeft: `3px solid ${inn.color}`,
+                    }}
+                  >
+                    <strong style={{ color: inn.color }}>
+                      {inn.icon} 天生技：{inn.name} {starLabel(stars)}
+                    </strong>
+                    <div style={{ marginTop: 2 }}>{innateDescForStars(inn, stars)}</div>
+                  </div>
 
                   <div className="stat-bars" style={{ marginBottom: 4 }}>
                     {(
@@ -117,19 +133,6 @@ export const DraftModal: React.FC<DraftModalProps> = ({ run, onCompleteDraft }) 
                         <strong>{val}</strong>
                       </div>
                     ))}
-                  </div>
-
-                  <div
-                    style={{
-                      marginTop: 'auto',
-                      fontSize: 11,
-                      color: sk.accent,
-                      background: 'rgba(0,0,0,0.45)',
-                      padding: '6px 8px',
-                      borderLeft: `3px solid ${sk.color}`,
-                    }}
-                  >
-                    {sk.shortDesc}
                   </div>
                 </button>
               );
@@ -183,24 +186,24 @@ export const DraftModal: React.FC<DraftModalProps> = ({ run, onCompleteDraft }) 
         </div>
       )}
 
-      {step === 'relic' && (
+      {step === 'passive' && (
         <div className="draft-grid">
-          {run.relicCandidates.map((rid) => {
-            const r = RELICS[rid];
+          {run.passiveCandidates.map((pid) => {
+            const pDef = PASSIVE_SKILLS[pid];
             return (
               <button
-                key={rid}
-                className={`px-panel draft-card ${r.rarity === 'epic' ? 'legend' : ''}`}
-                style={{ borderColor: r.color }}
-                onClick={() => handleChooseRelic(rid)}
+                key={pid}
+                className="px-panel draft-card legend"
+                style={{ borderColor: pDef.color }}
+                onClick={() => handleChoosePassive(pid)}
               >
-                <div style={{ fontSize: 38 }}>{r.icon}</div>
-                <div className="skill-en" style={{ color: r.color }}>
-                  {r.rarity.toUpperCase()} RELIC // {r.enName}
+                <div style={{ fontSize: 38 }}>{pDef.icon}</div>
+                <div className="skill-en" style={{ color: pDef.color }}>
+                  PERSONAL PASSIVE // {pDef.enName}
                 </div>
-                <h2 style={{ margin: '2px 0 6px', fontSize: 22 }}>{r.name}</h2>
+                <h2 style={{ margin: '2px 0 6px', fontSize: 22 }}>{pDef.name}</h2>
                 <p style={{ margin: 0, fontSize: 14, color: '#e2e8f0', lineHeight: 1.55 }}>
-                  {r.description}
+                  {pDef.description}
                 </p>
                 <div
                   style={{
@@ -211,7 +214,7 @@ export const DraftModal: React.FC<DraftModalProps> = ({ run, onCompleteDraft }) 
                     fontSize: 13,
                   }}
                 >
-                  點擊裝備此戰術徽章 →
+                  點擊讓全先發覺醒此被動技能 →
                 </div>
               </button>
             );

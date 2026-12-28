@@ -1,7 +1,10 @@
 import React, { useRef, useState } from 'react';
+import { loadUnlockedBlockIds } from '../engine/blockCatalog';
 import { loadUnlockedCrossoverIds } from '../engine/crossoverCatalog';
+import { loadUnlockedDuoIds } from '../engine/duoCatalog';
 import { loadUnlockedDunkIds } from '../engine/matchEngine';
 import { loadUnlockedPassIds } from '../engine/passCatalog';
+import { loadUnlockedStealIds } from '../engine/stealCatalog';
 import { loadUnlockedThreeIds } from '../engine/threeCatalog';
 import { SKILL_META, STYLE_META } from '../game/data/formations';
 import { CUP_OPPONENTS, STARTER_CLUBS } from '../game/data/roster';
@@ -99,7 +102,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     loadUnlockedDunkIds().length +
     loadUnlockedCrossoverIds().length +
     loadUnlockedThreeIds().length +
-    loadUnlockedPassIds().length;
+    loadUnlockedPassIds().length +
+    loadUnlockedStealIds().length +
+    loadUnlockedBlockIds().length +
+    loadUnlockedDuoIds().length;
 
   const chooseMode = (next: Mode | null) => {
     setMode(next);
@@ -135,7 +141,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <Glyph name="book" /> 動作圖鑑{' '}
             <b>
               {unlockedCount}
-              <span> / 190</span>
+              <span> / 228</span>
             </b>
           </button>
         </header>
@@ -155,7 +161,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <small>
                     {saved
                       ? `${saved.club}・${saved.chapter}・第 ${saved.games} / 30 戰`
-                      : '3 人起家招募至 6 人，學多招特技互剋稱霸 5 區 30 戰'}
+                      : '1-3★專屬天生技、18種被動技、羈絆雙人技與勝場領獎稱霸 30 戰'}
                   </small>
                 </span>
                 <Glyph name="go" />
@@ -183,9 +189,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
               <p>
                 {mode === 'career'
-                  ? '3 人起家最多招募至 6 人！每位球員有專屬技能池，靠「🔥暴扣→🎯遠射→🛡️封鎖→⚡技巧」特技互剋稱霸 5 大街區 30 戰！'
+                  ? '無金錢無商店！先打贏對手再領戰利品！每位球員都有獨一無二的 1-3★ 天生技、18 種個人被動技、羈絆雙人合體技與 32 種街頭奇遇！'
                   : mode === 'cup'
-                    ? '四場單淘汰快打！調整對位特技互剋、招募傳奇球星奪冠。'
+                    ? '四場單淘汰快打！調整對位特技互剋、招募傳奇球星與覺醒被動技奪冠。'
                     : '自由挑選 30 支街頭勁旅與五大球場，直接開打搶 21 分！'}
               </p>
             </header>

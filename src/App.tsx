@@ -57,7 +57,6 @@ export const App: React.FC = () => {
       awayName: opp.name,
       awayKit: opp.kit,
       awayStarters: opp.starters,
-      homeRelics: [],
       court: court.court,
       courtName: court.courtName,
       weatherLabel: court.weatherLabel,
@@ -75,7 +74,6 @@ export const App: React.FC = () => {
       awayName: opp.name,
       awayKit: opp.kit,
       awayStarters: opp.starters,
-      homeRelics: cup.relics,
       court: opp.court,
       courtName: opp.courtName,
       weatherLabel: opp.weatherLabel,
@@ -160,7 +158,9 @@ export const App: React.FC = () => {
     return (
       <DraftModal
         run={cup}
-        onCompleteDraft={(p, to, r) => setCup({ ...completeDraftSelection(cup, p, to, r), rotation: undefined })}
+        onCompleteDraft={(p, to, passive) =>
+          setCup({ ...completeDraftSelection(cup, p, to, passive), rotation: undefined })
+        }
       />
     );
   }

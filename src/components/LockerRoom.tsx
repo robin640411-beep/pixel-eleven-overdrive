@@ -10,7 +10,8 @@ import {
   SKILL_META,
   STYLE_META,
 } from '../game/data/formations';
-import { RELICS } from '../game/data/relics';
+import { getPlayerInnate, innateDescForStars, starLabel } from '../game/data/innates';
+import { PASSIVE_SKILLS } from '../game/data/passives';
 import { CUP_OPPONENTS } from '../game/data/roster';
 import { getCurrentOpponent, type CupRunState } from '../game/runState';
 import type { PlayerData } from '../game/types';
@@ -69,6 +70,9 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
 
   const inspectedSkills = getEquippedSkills(inspected);
   const inspectedArch = ARCHETYPE_LABEL[inspected.archetype];
+  const inspectedInnate = getPlayerInnate(inspected);
+  const inspectedStars = inspected.innateStars ?? 1;
+  const inspectedPassives = inspected.passives ?? [];
 
   return (
     <div className="screen-shell locker-screen">
@@ -146,25 +150,29 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
           </section>
 
           <section className="px-panel relics-panel">
-            <div className="panel-eyebrow">戰術徽章 RELICS ({run.relics.length})</div>
-            {run.relics.length === 0 ? (
-              <p className="muted-note">首戰獲勝後，解鎖 3 選 1 傳奇球星與超強徽章！</p>
-            ) : (
-              <div className="relic-list">
-                {run.relics.map((rid) => {
-                  const r = RELICS[rid];
-                  return (
-                    <div key={rid} className="relic-chip" style={{ borderColor: r.color }}>
-                      <span className="relic-icon">{r.icon}</span>
-                      <div>
-                        <strong style={{ color: r.color }}>{r.name}</strong>
-                        <p>{r.description}</p>
-                      </div>
+            <div className="panel-eyebrow">🌟 先發天生技 & 個人被動技</div>
+            <div className="relic-list">
+              {run.starters.map((p) => {
+                const inn = getPlayerInnate(p);
+                const stars = p.innateStars ?? 1;
+                return (
+                  <div key={p.id} className="relic-chip" style={{ borderColor: inn.color }}>
+                    <span className="relic-icon">{inn.icon}</span>
+                    <div>
+                      <strong style={{ color: inn.color }}>
+                        {p.name}・{inn.name} {starLabel(stars)}
+                      </strong>
+                      <p>{innateDescForStars(inn, stars)}</p>
+                      {(p.passives ?? []).length > 0 && (
+                        <p style={{ color: '#64efc4', marginTop: 2 }}>
+                          🧬 {(p.passives ?? []).map((pid) => `${PASSIVE_SKILLS[pid].icon}${PASSIVE_SKILLS[pid].name}`).join(' · ')}
+                        </p>
+                      )}
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                  </div>
+                );
+              })}
+            </div>
           </section>
         </aside>
 
@@ -346,6 +354,30 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
               </div>
             ))}
           </div>
+
+          <div className="inspector-skill-box" style={{ borderColor: inspectedInnate.color, marginBottom: 8 }}>
+            <div className="skill-en" style={{ color: inspectedInnate.color }}>
+              {inspectedInnate.icon} 專屬天生技・{inspectedInnate.kind === 'active' ? '主動技' : '被動技'}・{starLabel(inspectedStars)}
+            </div>
+            <div className="skill-title">🌟 {inspectedInnate.name}</div>
+            <p>{innateDescForStars(inspectedInnate, inspectedStars)}</p>
+          </div>
+
+          {inspectedPassives.length > 0 && (
+            <div className="inspector-skill-box" style={{ borderColor: '#64efc4', marginBottom: 8 }}>
+              <div className="skill-en" style={{ color: '#64efc4' }}>
+                🧬 個人被動技能 ({inspectedPassives.length}/3)
+              </div>
+              {inspectedPassives.map((pid) => (
+                <p key={pid} style={{ margin: '3px 0' }}>
+                  <strong>
+                    {PASSIVE_SKILLS[pid].icon} {PASSIVE_SKILLS[pid].name}
+                  </strong>
+                  ：{PASSIVE_SKILLS[pid].description}
+                </p>
+              ))}
+            </div>
+          )}
 
           {inspectedSkills.map((sid) => {
             const sk = SKILL_META[sid];

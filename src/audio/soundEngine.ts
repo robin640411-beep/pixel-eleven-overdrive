@@ -120,6 +120,9 @@ export class SoundEngine {
         case 'skill_counter':
           this.playSkillCounter();
           break;
+        case 'duo_combo':
+          this.playDuoFanfare();
+          break;
         case 'clutch_resolve':
           this.playTone(587, 0.09, 'square', 0.09);
           this.playTone(880, 0.16, 'square', 0.09, 0.06);
@@ -135,6 +138,14 @@ export class SoundEngine {
     this.playTone(660, 0.09, 'triangle', 0.13);
     this.playTone(990, 0.14, 'square', 0.08, 0.045);
     this.playTone(1320, 0.18, 'sine', 0.1, 0.09);
+  }
+
+  private playDuoFanfare(): void {
+    // Resonant golden harmony chord for Bond Duo Combos!
+    this.playTone(523.3, 0.14, 'triangle', 0.13);
+    this.playTone(659.3, 0.18, 'triangle', 0.12, 0.04);
+    this.playTone(784.0, 0.22, 'square', 0.08, 0.08);
+    this.playTone(1046.5, 0.28, 'sine', 0.12, 0.12);
   }
 
   private playBounce(): void {
