@@ -211,12 +211,6 @@ export type EngineVisualEvent =
   | { type: 'camera_shake'; trauma: number };
 
 export interface MatchConfig {
-  goal?: {
-    name: string;
-    text: string;
-    target: number;
-    count: (result: MatchResult, sub?: string) => number;
-  };
   rotation?: { outId: string; inId: string };
   bonds?: Array<{ a: string; b: string; level: number }>;
   homeName: string;
@@ -1969,7 +1963,6 @@ export class MatchEngine {
     const mvp = this.getMvp();
     return {
       phase: this.phase,
-      goalCount: this.config.goal?.count(this.getMatchResult(), this.config.rotation?.inId),
       clockSec: this.clockSec,
       shotClock: Math.ceil(this.shotClock),
       isOvertime: this.isOvertime,

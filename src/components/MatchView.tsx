@@ -87,8 +87,7 @@ function BoxScore({ config, hud }: { config: MatchConfig; hud: MatchHudState }) 
     )
     .filter((p) => p.assists || (playing(p.a) && playing(p.b)))
     .sort((a, b) => b.assists - a.assists || b.level - a.level);
-  const { rotation, goal } = config;
-  const count = hud.goalCount ?? 0;
+  const { rotation } = config;
 
   return (
     <aside className="watch-box">
@@ -176,24 +175,6 @@ function BoxScore({ config, hud }: { config: MatchConfig; hud: MatchHudState }) 
           </div>
         ))}
       </section>
-
-      {goal && (
-        <section className={'watch-goal' + (count >= goal.target ? ' achieved' : '')}>
-          <div className="watch-caption">
-            <h2>
-              {count >= goal.target ? '✓ ' : ''}
-              {goal.name}
-            </h2>
-            <b>
-              {count} / {goal.target}
-            </b>
-          </div>
-          <div className="watch-meter">
-            <i style={{ width: Math.min(100, (100 * count) / goal.target) + '%' }} />
-          </div>
-          <small>{goal.text}</small>
-        </section>
-      )}
     </aside>
   );
 }

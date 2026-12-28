@@ -486,7 +486,6 @@ export interface MatchStats {
 }
 
 export interface MatchHudState {
-  goalCount?: number;
   phase: MatchPhase;
   clockSec: number;
   shotClock: number;

@@ -312,12 +312,22 @@ describe('v3 Money-Free, Relic-Free, Fight-First → Post-Victory Loot Career', 
     expect(replaced.members[5].data.id).toBe(newAce.id);
   });
 
-  it('tracks Duo Combo challenge goal and completes all 30 unique games across 5 districts', () => {
+  it('awards post-match victory bonus (+25 fame & +8 XP) without pre-match challenges and completes all 30 games', () => {
     let c = season();
-    c.goal = 1; // 雙人合擊 (homeDuoCombos >= 1)
-    const firstRecap = completeGame(kickoff(enterRoute(c, 0)), score(true, 4, 2));
-    expect(firstRecap.report?.achieved).toBe(true);
-    expect(firstRecap.report?.goalValue).toBe(2);
+    const winRecap = completeGame(kickoff(enterRoute(c, 0)), score(true, 4, 2));
+    expect(winRecap.report?.winBonusFame).toBe(25);
+    expect(winRecap.report?.winBonusXp).toBe(8);
+    expect(winRecap.report?.fame).toBe(55); // 30 base + 25 win bonus
+    expect(winRecap.log[0].counters).toBe(4);
+    expect(winRecap.log[0].duos).toBe(2);
+    // MVP gets 16 + 6(win) + 8(win bonus) + 6(mvp) = 36 XP
+    expect(winRecap.report?.growth.find((g) => g.id === a)?.xp).toBe(36);
+
+    const lossRecap = completeGame(kickoff(enterRoute(season(), 0)), score(false, 4, 2));
+    expect(lossRecap.report?.winBonusFame).toBe(0);
+    expect(lossRecap.report?.winBonusXp).toBe(0);
+    expect(lossRecap.report?.fame).toBe(12);
+    expect(lossRecap.report?.growth.find((g) => g.id === a)?.xp).toBe(16);
 
     c = season();
     for (let i = 0; i < 30; i++) {
@@ -340,6 +350,7 @@ describe('v3 Money-Free, Relic-Free, Fight-First → Post-Victory Loot Career', 
     expect(new Set(c.log.map((l) => getOpponent(l.chapter, l.opponent).name)).size).toBe(30);
     expect(seasonAwards(c).some((aw) => aw.title === '世界之巔霸主')).toBe(true);
     expect(seasonAwards(c).some((aw) => aw.title === '三星天生覺醒')).toBe(true);
+    expect(seasonAwards(c).some((aw) => aw.title === '雙人合擊傳說')).toBe(true);
     expect(level(player(c, a))).toBe(10);
     expect(innateStars(player(c, a))).toBe(3);
 
@@ -379,10 +390,8 @@ describe('v3 Money-Free, Relic-Free, Fight-First → Post-Victory Loot Career', 
     const recruited = claimLoot(reachLoot('scout'), { ...duo, recruit: reachLoot('scout').route!.recruits[0] });
     const subId = recruited.members[3].data.id;
     recruited.rotation = { outId: big, inId: subId };
-    recruited.goal = 5;
     const swapped = swap(recruited, 2, 3);
     expect(swapped.rotation).toBeUndefined();
-    expect(swapped.goal).toBe(0);
 
     const styled = customizeAppearance(swapped, a, {
       hairStyle: 'samurai_bun',

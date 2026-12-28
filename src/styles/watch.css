@@ -238,10 +238,6 @@
 .watch-pair i { color: #9197b9; font-style: normal }
 .watch-pair span { margin-left: auto; color: var(--mint); font-size: 11px }
 .watch-pair strong { width: 42px; text-align: right }
-.watch-box .watch-goal { color: var(--gold); background: linear-gradient(120deg, #302337, #191a32); border-color: #634339 }
-.watch-box .watch-goal.achieved { color: var(--mint); background: linear-gradient(120deg, #143335, #151a31); border-color: #276459 }
-.watch-goal small { display: block; margin-top: 7px; color: #e6e2f4; font-size: 12px }
-.watch-goal .watch-caption b { font: 900 14px var(--mono) }
 
 @media (max-width: 1040px) {
   .watch { max-width: 920px; padding-inline: 10px }
@@ -277,7 +273,6 @@
   .watch-comment { padding: 6px 9px; font-size: 12px; gap: 8px; min-height: 49px }
   .watch-comment time { font-size: 11px }
   .watch-box { grid-template-columns: minmax(0, 1fr); gap: 8px }
-  .watch-box .watch-goal { grid-row: 1 }
   .watch-box section { padding: 9px 12px }
   .watch-player { padding: 6px 0 }
   .watch-caption { margin-bottom: 6px }

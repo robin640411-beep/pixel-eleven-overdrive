@@ -1073,8 +1073,7 @@ export function History({ c }: { c: Career }) {
               <small>MVP</small>
             </span>
             <small>
-              {l.achieved ? '✓ ' : '— '}
-              {l.goal}
+              ⚡ 互剋 {l.counters ?? 0} · 🔥 雙人 {l.duos ?? 0}
             </small>
           </div>
         ))}

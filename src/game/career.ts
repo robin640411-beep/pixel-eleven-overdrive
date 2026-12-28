@@ -74,15 +74,6 @@ export const GEAR: readonly GearItem[] = [
   { name: '皇冠核心髮帶', stat: 'pas', value: 4, subStat: 'def', subValue: 4, color: '#38bdf8', desc: '攻守節拍器，護具換成天藍色' },
 ];
 
-export const GOALS = [
-  { name: '特技壓制', text: '全場觸發 3 次特技互剋', target: 3, count: (r: MatchResult) => r.stats.homeCounters },
-  { name: '雙人合擊', text: '單場發動 1 次雙人合體技', target: 1, count: (r: MatchResult) => r.stats.homeDuoCombos },
-  { name: '暴扣之夜', text: '全隊完成 8 次灌籃', target: 8, count: (r: MatchResult) => r.stats.homeDunks },
-  { name: '三分雨', text: '全隊投進 3 顆三分', target: 3, count: (r: MatchResult) => r.stats.home3Made },
-  { name: '禁飛區', text: '送出 2 次火鍋', target: 2, count: (r: MatchResult) => r.stats.homeBlocks },
-  { name: '板凳奇兵', text: '替補球員拿下 4 分', target: 4, count: (r: MatchResult, sub?: string) => r.box?.find((p) => p.id === sub)?.points ?? 0 },
-];
-
 export interface Member {
   data: PlayerData;
   xp: number;
@@ -138,15 +129,15 @@ export interface GameLog {
   their: number;
   won: boolean;
   mvp: string;
-  goal: string;
-  achieved: boolean;
+  counters: number;
+  duos: number;
 }
 
 export interface Report {
   result: MatchResult;
-  goalValue: number;
-  achieved: boolean;
   fame: number;
+  winBonusFame: number;
+  winBonusXp: number;
   growth: { id: string; xp: number; before: number; starsBefore: 1 | 2 | 3 }[];
   pairs: { key: string; xp: number; before: number }[];
 }
@@ -162,7 +153,6 @@ export interface Career {
   beaten: number[];
   lives: number;
   fame: number;
-  goal: number;
   rotation?: MatchConfig['rotation'];
   route?: Route;
   log: GameLog[];
@@ -364,7 +354,6 @@ export function newCareer(club: ClubPreset, seed = Math.floor(Math.random() * 2 
     beaten: [],
     lives: 3,
     fame: 0,
-    goal: 0,
     log: [],
     news: '挑選對手開打！擊敗對手即可領取戰利品（學特技、覺醒被動、招募至 6 人、32 街頭奇遇）！',
   };
@@ -446,7 +435,7 @@ export function swap(c: Career, a: number, b: number): Career {
     r &&
     members.slice(0, 3).some((m) => m.data.id === r.outId) &&
     members.slice(3, MAX_ROSTER).some((m) => m.data.id === r.inId);
-  return { ...c, members, rotation: valid ? r : undefined, goal: !valid && c.goal === 5 ? 0 : c.goal };
+  return { ...c, members, rotation: valid ? r : undefined };
 }
 
 export function toggleEquipSkill(c: Career, id: string, skillId: SkillId): Career {
@@ -567,7 +556,7 @@ export interface SeasonAward {
 export function seasonAwards(c: Career): SeasonAward[] {
   const awards: SeasonAward[] = [];
   const wins = c.log.filter((l) => l.won).length;
-  const goalsHit = c.log.filter((l) => l.achieved).length;
+  const totalDuos = c.log.reduce((n, l) => n + (l.duos ?? 0), 0);
   const topBond = pairs(c)[0];
   const totalSkills = c.members.reduce((n, m) => n + m.learnedSkills.length, 0);
   const totalPassives = c.members.reduce((n, m) => n + m.passives.length, 0);
@@ -581,7 +570,7 @@ export function seasonAwards(c: Career): SeasonAward[] {
   if (totalSkills >= 10) awards.push({ icon: '⚡', title: '特技兵工廠', desc: `全隊累積習得 ${totalSkills} 招實戰特技` });
   if (topBond && rank(topBond.xp) >= 3)
     awards.push({ icon: '💛', title: '黃金拍檔', desc: `${player(c, topBond.a).data.name} × ${player(c, topBond.b).data.name} 達成滿階羈絆` });
-  if (goalsHit >= 5) awards.push({ icon: '🎯', title: '挑戰收割機', desc: `累積完成 ${goalsHit} 次單場加碼挑戰` });
+  if (totalDuos >= 8) awards.push({ icon: '💥', title: '雙人合擊傳說', desc: `累積發動 ${totalDuos} 次搭檔雙人合體技` });
   if (equipped >= 3) awards.push({ icon: '👟', title: '街頭潮牌部隊', desc: `已有 ${equipped} 名球員穿戴免費戰利神裝` });
   return awards;
 }
@@ -641,7 +630,6 @@ function addMember(c: Career, p: PlayerData, replaceMember?: number): boolean {
   c.members[replaceMember] = newMember(p, c.log.length);
   if (c.rotation && (c.rotation.inId === old.data.id || c.rotation.outId === old.data.id)) {
     c.rotation = undefined;
-    if (c.goal === 5) c.goal = 0;
   }
   c.news = `${p.name}「${p.nickname}」頂替 ${old.data.name} 加入 6 人名單！`;
   return true;
@@ -701,7 +689,6 @@ export function matchOptions(c: Career): MatchConfig {
     courtName: opp.courtName,
     weatherLabel: opp.weatherLabel,
     rotation: six.length >= 4 ? c.rotation : undefined,
-    goal: GOALS[c.goal],
     bonds: pairs(c, six)
       .filter((p) => rank(p.xp) > 0)
       .map((p) => ({ a: p.a, b: p.b, level: rank(p.xp) })),
@@ -729,10 +716,9 @@ export function completeGame(c: Career, result: MatchResult): Career {
   const elite = c.route.elite;
   const box = result.box ?? [];
   const sub = c.rotation && box.some((line) => line.id === c.rotation!.inId) ? c.rotation : undefined;
-  const goal = GOALS[c.goal];
-  const goalValue = goal.count(result, sub?.inId);
-  const achieved = goalValue >= goal.target;
-  const fame = (won ? (boss ? 70 : elite ? 50 : 30) : 12) + (achieved ? 25 : 0);
+  const winBonusFame = won ? 25 : 0;
+  const winBonusXp = won ? 8 : 0;
+  const fame = (won ? (boss ? 70 : elite ? 50 : 30) : 12) + winBonusFame;
   next.fame += fame;
   next.log.push({
     chapter: c.chapter,
@@ -742,8 +728,8 @@ export function completeGame(c: Career, result: MatchResult): Career {
     your: result.homeScore,
     their: result.awayScore,
     mvp: result.mvpName,
-    goal: goal.name,
-    achieved,
+    counters: result.stats.homeCounters,
+    duos: result.stats.homeDuoCombos,
   });
 
   const starters = next.members.slice(0, 3).map((p) => p.data.id);
@@ -772,7 +758,7 @@ export function completeGame(c: Career, result: MatchResult): Career {
     const old = m.xp;
     gain(
       m,
-      16 + (won ? 6 : 0) + (achieved ? 8 : 0) + (result.mvpPlayerId === id ? 6 : 0),
+      16 + (won ? 6 : 0) + winBonusXp + (result.mvpPlayerId === id ? 6 : 0),
       c.seed + i + 71 * next.log.length,
     );
     growth.push({ id, xp: m.xp - old, before, starsBefore });
@@ -796,7 +782,7 @@ export function completeGame(c: Career, result: MatchResult): Career {
     changes.push({ key, xp, before });
   }
 
-  next.report = { result, goalValue, achieved, fame, growth, pairs: changes };
+  next.report = { result, fame, winBonusFame, winBonusXp, growth, pairs: changes };
   next.phase = 'recap';
   return next;
 }

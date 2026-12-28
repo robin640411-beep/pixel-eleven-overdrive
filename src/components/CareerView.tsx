@@ -41,7 +41,6 @@ import {
   GAMES_PER_CHAPTER,
   GEAR,
   getOpponent,
-  GOALS,
   gymMoveOffers,
   gymSkillOffers,
   innateStars,
@@ -101,15 +100,6 @@ const MOVE_ICONS: Record<SignatureMoveKind, string> = {
   steal: '💨',
   block: '🖐️',
 };
-
-const GOAL_SHORT = [
-  '觸發 3 次特技互剋',
-  '發動 1 次雙人合體技',
-  '全隊完成 8 扣',
-  '投進 3 顆三分',
-  '送出 2 次火鍋',
-  '替補拿 ≥ 4 分',
-];
 
 export function CareerView({ c, onChange, onExit, failed }: Props) {
   const [tab, setTab] = useState(0);
@@ -910,40 +900,13 @@ function Prep({
           kit={club.kit}
           plan={c.rotation}
           heading="② 11 分自動輪替（任一隊達 11 分死球換人）"
-          onChange={(rotation) =>
-            update({ ...c, rotation, goal: !rotation && c.goal === 5 ? 0 : c.goal })
-          }
+          onChange={(rotation) => update({ ...c, rotation })}
         />
       ) : (
         <div className="cv-empty-bench">
           ② 11 分自動輪替：目前為 <b>3 人草創陣容</b>，贏球簽下第 4 位隊員後自動解鎖！
         </div>
       )}
-
-      {/* ③ 6 Challenge Goal Cards */}
-      <div>
-        <div className="cv-between" style={{ marginBottom: 8 }}>
-          <h3>③ 本場加碼挑戰</h3>
-          <small className="c-gold">達成額外 +25 聲望・+8 經驗</small>
-        </div>
-        <div className="cv-goal-grid">
-          {GOALS.map((g, i) => {
-            const locked = i === 5 && !c.rotation;
-            return (
-              <button
-                type="button"
-                key={g.name}
-                disabled={locked}
-                className={`cv-goal-card ${c.goal === i ? 'active' : ''}`}
-                onClick={() => update({ ...c, goal: i })}
-              >
-                <b>{g.name}</b>
-                <small>{locked ? '需先排 11 分輪替' : GOAL_SHORT[i]}</small>
-              </button>
-            );
-          })}
-        </div>
-      </div>
 
       <div className="cv-action">
         <button type="button" className="cv-solid cv-fill" onClick={() => update(kickoff(c))}>
@@ -989,9 +952,13 @@ function Recap({ c, update }: { c: Career; update: (c: Career) => void }) {
           </h2>
           <p>
             本場 MVP：{r.result.mvpName} · ⚡ 特技互剋 {r.result.stats.homeCounters} 次 · 🔥 雙人技{' '}
-            {r.result.stats.homeDuoCombos} 次 · {log.goal} ({r.goalValue}/{GOALS[c.goal].target}){' '}
-            {r.achieved ? '✓ 挑戰成功' : '未達標'}
+            {r.result.stats.homeDuoCombos} 次
           </p>
+          {log.won && r.winBonusFame > 0 && (
+            <small className="c-gold" style={{ marginTop: 4 }}>
+              🎁 勝場加碼紅利已發放：額外 +{r.winBonusFame} 聲望、全體出賽球員額外 +{r.winBonusXp} 經驗！
+            </small>
+          )}
         </div>
         <strong>＋{r.fame} 聲望</strong>
       </div>

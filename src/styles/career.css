@@ -217,13 +217,6 @@
 .cv-tactic-card.active{border-color:var(--mint);background:#12343a;color:var(--mint)}
 .cv-tactic-card.active small{color:#bbf5e3}
 
-.cv-goal-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-.cv-goal-card{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;background:#1a203b;border:1px solid #3c4367;text-align:left}
-.cv-goal-card b{font-size:13px}
-.cv-goal-card small{font-size:11px}
-.cv-goal-card.active{border-color:var(--gold);background:#312533;color:var(--gold)}
-.cv-goal-card.active small{color:#ffe4ae}
-
 /* Pit Stop Specific Layouts */
 .cv-story-text{font-size:14.5px;color:#e7eaf8;background:#0e142a;padding:12px;border-left:3px solid var(--gold)}
 .cv-event-choices{display:flex;flex-direction:column;gap:9px}
@@ -374,7 +367,6 @@
   .cv-tactic-grid.cols-3{grid-template-columns:1fr}
   .cv-matchup-vs{text-align:center;font-size:14px}
   .cv-two,.cv-gear-grid,.cv-rest-grid,.cv-two-info{grid-template-columns:1fr}
-  .cv-goal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .cv-workout-pills{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 
