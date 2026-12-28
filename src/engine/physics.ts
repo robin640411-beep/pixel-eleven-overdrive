@@ -1,3 +1,4 @@
+import { SKILL_META } from '../game/data/formations';
 import type { BallState, SkillId, TeamSide } from '../game/types';
 import {
   BALL_RADIUS,
@@ -65,22 +66,8 @@ export function stepHoopSpring(hoop: HoopSpringState, dt: number): void {
 
 export function getSkillBallColor(skill: SkillId | null, isOnFire: boolean): string {
   if (isOnFire) return '#ff4d2e';
-  switch (skill) {
-    case 'meteor_dunk':
-      return '#ff5526';
-    case 'sky_alley_oop':
-      return '#f59e0b';
-    case 'stepback_three':
-      return '#c084fc';
-    case 'fadeaway_crown':
-      return '#facc15';
-    case 'nolook_dime':
-      return '#38bdf8';
-    case 'ankle_breaker':
-      return '#22d3ee';
-    default:
-      return '#fb923c';
-  }
+  if (skill && SKILL_META[skill]) return SKILL_META[skill].color;
+  return '#fb923c';
 }
 
 export function launchBallisticArc(

@@ -4,12 +4,8 @@ export class SoundEngine {
   private ctx: AudioContext | null = null;
   private crowdGain: GainNode | null = null;
   private crowdFilter: BiquadFilterNode | null = null;
-  private bgmTimer: number | null = null;
-  private bgmStep = 0;
 
   muted = false;
-  bgmEnabled = true;
-  private overdriveMode = false;
 
   unlock(): void {
     if (typeof window === 'undefined') return;
@@ -29,14 +25,12 @@ export class SoundEngine {
   setMuted(m: boolean): void {
     this.muted = m;
     if (this.crowdGain && this.ctx) {
-      this.crowdGain.gain.setTargetAtTime(m ? 0 : 0.025, this.ctx.currentTime, 0.08);
+      this.crowdGain.gain.setTargetAtTime(m ? 0 : 0.022, this.ctx.currentTime, 0.08);
     }
   }
 
   dispose(): void {
-    this.stopBgm();
     this.muted = true;
-    // Closing the context also releases the looping crowd source and its audio buffer.
     if (this.ctx && this.ctx.state !== 'closed') void this.ctx.close();
     this.ctx = null;
     this.crowdFilter = null;
@@ -46,17 +40,6 @@ export class SoundEngine {
   toggleMute(): boolean {
     this.setMuted(!this.muted);
     return this.muted;
-  }
-
-  toggleBgm(): boolean {
-    this.bgmEnabled = !this.bgmEnabled;
-    if (!this.bgmEnabled) this.stopBgm();
-    else this.startBgm();
-    return this.bgmEnabled;
-  }
-
-  setOverdriveMode(active: boolean): void {
-    this.overdriveMode = active;
   }
 
   private setupCrowdNoise(): void {
@@ -81,7 +64,7 @@ export class SoundEngine {
     filter.Q.value = 0.85;
 
     const gain = this.ctx.createGain();
-    gain.gain.value = 0.02;
+    gain.gain.value = 0.018;
 
     noise.connect(filter);
     filter.connect(gain);
@@ -95,36 +78,8 @@ export class SoundEngine {
   updateCrowdExcitement(level: number): void {
     if (!this.ctx || !this.crowdGain || !this.crowdFilter || this.muted) return;
     const c = Math.max(0, Math.min(1, level));
-    this.crowdGain.gain.setTargetAtTime(0.018 + c * 0.075, this.ctx.currentTime, 0.12);
+    this.crowdGain.gain.setTargetAtTime(0.015 + c * 0.068, this.ctx.currentTime, 0.12);
     this.crowdFilter.frequency.setTargetAtTime(480 + c * 740, this.ctx.currentTime, 0.12);
-  }
-
-  startBgm(): void {
-    if (!this.bgmEnabled || this.bgmTimer !== null || typeof window === 'undefined') return;
-    // Funky Streetball Arcade Hip-Hop 16-bit Groove!
-    const bass = [98.0, 0, 98.0, 116.5, 130.8, 0, 146.8, 116.5];
-    const lead = [
-      392.0, 0, 466.2, 523.3, 0, 587.3, 523.3, 466.2,
-      392.0, 0, 349.2, 392.0, 523.3, 0, 587.3, 698.5,
-    ];
-    this.bgmTimer = window.setInterval(() => {
-      if (this.muted || !this.bgmEnabled || !this.ctx || this.ctx.state !== 'running') return;
-      const mult = this.overdriveMode ? 1.122 : 1;
-      const b = bass[this.bgmStep % bass.length] * mult;
-      const l = lead[this.bgmStep % lead.length] * mult;
-      if (b > 0) this.playTone(b, 0.12, 'triangle', 0.065);
-      if (l > 0) this.playTone(l, 0.09, 'square', this.overdriveMode ? 0.032 : 0.022);
-      // Crispy hi-hat tick on odd steps
-      if (this.bgmStep % 2 === 1) this.playNoiseBurst(0.03, 4200, 0.025);
-      this.bgmStep++;
-    }, 148);
-  }
-
-  stopBgm(): void {
-    if (this.bgmTimer !== null && typeof window !== 'undefined') {
-      window.clearInterval(this.bgmTimer);
-      this.bgmTimer = null;
-    }
   }
 
   handleEvents(events: EngineVisualEvent[]): void {
@@ -162,9 +117,8 @@ export class SoundEngine {
         case 'overdrive':
           this.playOverdriveChord();
           break;
-        case 'clutch_trigger':
-          this.playTone(330, 0.15, 'sine', 0.11);
-          this.playTone(494, 0.2, 'sine', 0.1, 0.06);
+        case 'skill_counter':
+          this.playSkillCounter();
           break;
         case 'clutch_resolve':
           this.playTone(587, 0.09, 'square', 0.09);
@@ -174,6 +128,13 @@ export class SoundEngine {
           break;
       }
     }
+  }
+
+  private playSkillCounter(): void {
+    // Crisp electric counter-clash chime!
+    this.playTone(660, 0.09, 'triangle', 0.13);
+    this.playTone(990, 0.14, 'square', 0.08, 0.045);
+    this.playTone(1320, 0.18, 'sine', 0.1, 0.09);
   }
 
   private playBounce(): void {
@@ -207,9 +168,7 @@ export class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.38);
 
-    // Extra iconic audio layer per outrageous impact!
     if (impact === 'shatter_glass') {
-      // Shimmering glass shatter crash!
       this.playNoiseBurst(0.42, 4800, 0.24);
       [1800, 2400, 3100, 1450].forEach((f, i) => this.playTone(f, 0.14, 'triangle', 0.08, i * 0.035));
     } else if (impact === 'lightning_strike') {

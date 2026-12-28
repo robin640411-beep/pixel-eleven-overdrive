@@ -467,6 +467,10 @@ export class MatchRenderer {
         case 'steal':
           this.vfx.spawnCallout(ev.x, ev.y - 34, '💨 STEAL!', '#22d3ee');
           break;
+        case 'skill_counter':
+          this.vfx.spawnSkillCounter(ev.x, ev.y, ev.label, ev.color);
+          this.camera.addTrauma(0.32);
+          break;
         case 'overdrive':
           this.vfx.spawnOverdriveBurst(engine.ball.x);
           this.hypeFlashTimer = 1.6;

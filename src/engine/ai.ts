@@ -1,10 +1,10 @@
-import { TACTIC_META } from '../game/data/formations';
+import { checkStyleAgainstDefender, SKILL_META } from '../game/data/formations';
 import type {
   BallState,
   CourtPlayerState,
   RelicId,
   SkillId,
-  TacticStyle,
+  SkillStyle,
   TeamSide,
 } from '../game/types';
 import {
@@ -21,6 +21,20 @@ import { evaluateDunkChoreography, getDunkById } from './dunkCatalog';
 import { evaluatePasserPose, getPassById } from './passCatalog';
 import { evaluateThreeShooterPose, getThreeById } from './threeCatalog';
 
+export type CounterOutcome = 'counter' | 'countered' | 'neutral';
+
+export function hasSkill(p: CourtPlayerState, id: SkillId): boolean {
+  return p.equippedSkills.includes(id);
+}
+
+export function hasStyle(p: CourtPlayerState, style: SkillStyle): boolean {
+  return p.equippedSkills.some((id) => SKILL_META[id].style === style);
+}
+
+export function firstSkillOfStyle(p: CourtPlayerState, style: SkillStyle): SkillId | null {
+  return p.equippedSkills.find((id) => SKILL_META[id].style === style) ?? null;
+}
+
 export interface BasketballAiContext {
   ball: BallState;
   players: CourtPlayerState[];
@@ -29,8 +43,6 @@ export interface BasketballAiContext {
   clockSec: number;
   homeScore: number;
   awayScore: number;
-  homeTactic: TacticStyle;
-  awayTactic: TacticStyle;
   homeRelics: Set<RelicId>;
   homeOverdrive: boolean;
   awayOverdrive: boolean;
@@ -39,8 +51,15 @@ export interface BasketballAiContext {
     isThree: boolean,
     skill: SkillId | null,
     isFadeaway: boolean,
+    defender: CourtPlayerState | null,
+    counterOutcome: CounterOutcome,
   ) => void;
-  onStartDunk: (dunker: CourtPlayerState, skill: SkillId | null) => void;
+  onStartDunk: (
+    dunker: CourtPlayerState,
+    skill: SkillId | null,
+    defender: CourtPlayerState | null,
+    counterOutcome: CounterOutcome,
+  ) => void;
   onCompleteDunk: (dunker: CourtPlayerState) => void;
   onPass: (
     passer: CourtPlayerState,
@@ -49,9 +68,24 @@ export interface BasketballAiContext {
     isAlleyOop: boolean,
     isGoldenLink: boolean,
   ) => void;
-  onAnkleBreaker: (dribbler: CourtPlayerState, victim: CourtPlayerState) => void;
-  onSteal: (stealer: CourtPlayerState, victim: CourtPlayerState) => void;
-  onBlock: (blocker: CourtPlayerState, shooter: CourtPlayerState, isSkill: boolean) => void;
+  onAnkleBreaker: (
+    dribbler: CourtPlayerState,
+    victim: CourtPlayerState,
+    skill: SkillId | null,
+    counterOutcome: CounterOutcome,
+  ) => void;
+  onSteal: (
+    stealer: CourtPlayerState,
+    victim: CourtPlayerState,
+    skill: SkillId | null,
+    counterOutcome: CounterOutcome,
+  ) => void;
+  onBlock: (
+    blocker: CourtPlayerState,
+    shooter: CourtPlayerState,
+    skill: SkillId | null,
+    counterOutcome: CounterOutcome,
+  ) => void;
   onRebound: (rebounder: CourtPlayerState, isPutback: boolean) => void;
   onReceivePass: (receiver: CourtPlayerState, wasAlleyOop: boolean) => void;
 }
@@ -97,12 +131,11 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
   const { ball, players, offenseTeam } = ctx;
   const owner = ball.ownerId ? players.find((p) => p.data.id === ball.ownerId) ?? null : null;
 
-  // 1. Pass / Alley-Oop catch check (supports curved banana, spin bounce, and quantum warp passes!)
+  // 1. Pass / Alley-Oop catch check
   if (ball.ownerId === null && (ball.flightMode === 'pass' || ball.flightMode === 'alley_oop')) {
     const target = players.find((p) => p.data.id === ball.targetPlayerId);
     if (target) {
       if (ball.flightMode === 'pass' && ball.activePassId != null) {
-        // Keep curved/warped pass locked onto the moving teammate's pocket!
         ball.shotTargetX = target.x;
         ball.shotTargetY = target.y;
       }
@@ -129,30 +162,43 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
     }
   }
 
-  // 2. Shot Block check by leaping defenders!
+  // 2. Shot Block check by leaping defenders (🛡️ Defense counters ⚡ Trick, weak vs 🎯 Shoot!)
   if (ball.ownerId === null && ball.flightMode === 'shot' && ball.ballVisible !== false && ball.vz > 40) {
     const defenders = players.filter((p) => p.team !== offenseTeam && p.cooldown <= 0);
     for (const def of defenders) {
       const dist = Math.hypot(ball.x - def.x, ball.y - def.y);
       const hasBlockRelic = def.team === 'home' && ctx.homeRelics.has('block_party');
-      const blockRange = hasBlockRelic ? 36 : 28;
+      const hasChase = hasSkill(def, 'chasedown_block');
+      const hasFortress = hasSkill(def, 'rim_fortress');
+      const blockRange = hasBlockRelic || hasChase ? 36 : hasFortress ? 33 : 27;
       if (dist < blockRange && ball.z > 24 && ball.z < 96) {
         const shooter = players.find((p) => p.data.id === ball.shotShooterId);
         if (ball.activeSkill === 'fadeaway_crown') continue;
         const defStat = getEffectiveStat(def, 'def', ctx);
-        const hasChaseSkill = def.data.skill === 'chasedown_block' && def.skillCooldown <= 0;
-        const chance =
-          (hasChaseSkill ? 0.42 : 0.13) +
-          (defStat - 74) * 0.006 +
-          (hasBlockRelic ? 0.16 : 0);
+        const counterOutcome: CounterOutcome = shooter
+          ? checkStyleAgainstDefender('defense', shooter.equippedSkills)
+          : 'neutral';
+        const readyBlockSkill: SkillId | null =
+          hasChase && def.skillCooldown <= 0
+            ? 'chasedown_block'
+            : hasFortress && def.skillCooldown <= 0
+              ? 'rim_fortress'
+              : null;
 
-        if (Math.random() < chance) {
-          if (hasChaseSkill) def.skillCooldown = 20;
+        let chance =
+          (readyBlockSkill ? 0.38 : hasChase || hasFortress ? 0.22 : 0.12) +
+          (defStat - 74) * 0.0055 +
+          (hasBlockRelic ? 0.15 : 0);
+        if (counterOutcome === 'counter') chance += 0.16;
+        if (counterOutcome === 'countered') chance -= 0.14;
+
+        if (Math.random() < Math.max(0.03, chance)) {
+          if (readyBlockSkill) def.skillCooldown = 18;
           def.action = 'block_jump';
           def.actionTimer = 0.52;
           def.vz = 260;
           def.cooldown = 1.0;
-          if (shooter) ctx.onBlock(def, shooter, hasChaseSkill || hasBlockRelic);
+          if (shooter) ctx.onBlock(def, shooter, readyBlockSkill ?? (hasBlockRelic ? 'chasedown_block' : null), counterOutcome);
           return;
         } else {
           def.cooldown = 0.5;
@@ -170,9 +216,9 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
     if (p.skillCooldown > 0) p.skillCooldown = Math.max(0, p.skillCooldown - dt);
     if (p.subBuffTimer > 0) p.subBuffTimer = Math.max(0, p.subBuffTimer - dt);
 
-    for (let i = p.afterimages.length - 1; i >= 0; i--) {
-      p.afterimages[i].alpha -= dt * 3.6;
-      if (p.afterimages[i].alpha <= 0.03) p.afterimages.splice(i, 1);
+    for (let j = p.afterimages.length - 1; j >= 0; j--) {
+      p.afterimages[j].alpha -= dt * 3.6;
+      if (p.afterimages[j].alpha <= 0.03) p.afterimages.splice(j, 1);
     }
 
     // SIDE-PROFILE 100-DUNK FLIGHT STATE!
@@ -181,14 +227,7 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
       const targetHoopX = getTargetHoopX(p.team);
       p.dunkProgress += dt / Math.max(0.45, dunkDef.duration);
       const t = Math.min(1, p.dunkProgress);
-      const ev = evaluateDunkChoreography(
-        dunkDef,
-        t,
-        p.dunkStartX,
-        p.dunkStartY,
-        targetHoopX,
-        HOOP_Y,
-      );
+      const ev = evaluateDunkChoreography(dunkDef, t, p.dunkStartX, p.dunkStartY, targetHoopX, HOOP_Y);
 
       p.x = ev.x;
       p.y = ev.y;
@@ -226,29 +265,37 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
         });
       }
 
-      // Chasedown Block mid-air!
+      // Chasedown / Rim Fortress Block mid-air! (poster_slam resists blocks heavily!)
       if (t > 0.35 && t < 0.78 && p.z < 142) {
         const blocker = players.find(
           (d) =>
             d.team !== p.team &&
             d.cooldown <= 0 &&
             d.action !== 'ankle_broken' &&
-            Math.hypot(d.x - p.x, d.y - p.y) < 36,
+            Math.hypot(d.x - p.x, d.y - p.y) < (hasSkill(d, 'rim_fortress') ? 42 : 36),
         );
         if (blocker) {
           const defStat = getEffectiveStat(blocker, 'def', ctx);
           const dnkStat = getEffectiveStat(p, 'dnk', ctx);
           const hasBlockRelic = blocker.team === 'home' && ctx.homeRelics.has('block_party');
-          const hasChase = blocker.data.skill === 'chasedown_block' && blocker.skillCooldown <= 0;
-          const blockProb =
-            (hasChase ? 0.32 : 0.08) +
+          const readySkill: SkillId | null =
+            hasSkill(blocker, 'chasedown_block') && blocker.skillCooldown <= 0
+              ? 'chasedown_block'
+              : hasSkill(blocker, 'rim_fortress') && blocker.skillCooldown <= 0
+                ? 'rim_fortress'
+                : null;
+          const counterOutcome = checkStyleAgainstDefender('defense', p.equippedSkills);
+          let blockProb =
+            (readySkill ? 0.3 : 0.08) +
             (defStat - dnkStat) * 0.004 +
             (hasBlockRelic ? 0.14 : 0) +
-            (p.dunkSkill === 'meteor_dunk' ? 0.12 : 0);
+            (p.dunkSkill === 'poster_slam' ? -0.14 : 0);
+          if (counterOutcome === 'counter') blockProb += 0.14;
+          if (checkStyleAgainstDefender('dunk', blocker.equippedSkills) === 'counter') blockProb -= 0.12;
 
           blocker.cooldown = 0.9;
-          if (Math.random() < Math.max(0.03, blockProb)) {
-            if (hasChase) blocker.skillCooldown = 20;
+          if (Math.random() < Math.max(0.02, blockProb)) {
+            if (readySkill) blocker.skillCooldown = 18;
             blocker.action = 'block_jump';
             blocker.actionTimer = 0.55;
             blocker.vz = 275;
@@ -259,7 +306,7 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
             p.dunkSpinScaleX = 1;
             p.dunkBallScale = 1;
             p.activeDunkId = null;
-            ctx.onBlock(blocker, p, hasChase || hasBlockRelic);
+            ctx.onBlock(blocker, p, readySkill ?? (hasBlockRelic ? 'chasedown_block' : null), counterOutcome);
             return;
           }
         }
@@ -329,9 +376,7 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
         });
       }
 
-      const victim = p.crossoverVictimId
-        ? players.find((v) => v.data.id === p.crossoverVictimId)
-        : null;
+      const victim = p.crossoverVictimId ? players.find((v) => v.data.id === p.crossoverVictimId) : null;
       if (victim && victim.action === 'ankle_broken') {
         victim.dunkBodyRotation = ev.victimRotation;
         victim.dunkSpinScaleX = ev.victimSpinX;
@@ -475,24 +520,25 @@ export function stepBasketballAI(ctx: BasketballAiContext, dt: number, timeSec: 
       continue;
     }
 
-    // REBOUND / LOOSE BALL BATTLE!
+    // REBOUND / LOOSE BALL BATTLE! (titan_board dominates boards & putbacks!)
     if (ball.ownerId === null && (ball.flightMode === 'rebound' || ball.flightMode === 'loose')) {
       const dist = Math.hypot(ball.x - p.x, ball.y - p.y);
       const hasBoardRelic = p.team === 'home' && ctx.homeRelics.has('glass_cleaner');
-      const reach = p.data.role === 'BIG' ? 32 : 24;
-      if (dist < reach && ball.z < 66 && p.cooldown <= 0) {
+      const hasTitan = hasSkill(p, 'titan_board');
+      const reach = (p.data.role === 'BIG' ? 32 : 24) + (hasTitan ? 10 : 0);
+      if (dist < reach && ball.z < 68 && p.cooldown <= 0) {
         const targetHoopX = getTargetHoopX(p.team);
         const isOffReb = p.team === offenseTeam;
         const canPutback =
           isOffReb &&
-          Math.hypot(p.x - targetHoopX, p.y - HOOP_Y) < 115 &&
-          (p.data.skill === 'titan_board' || hasBoardRelic || Math.random() < 0.35);
+          Math.hypot(p.x - targetHoopX, p.y - HOOP_Y) < 120 &&
+          (hasTitan || hasBoardRelic || Math.random() < 0.35);
         p.vz = 150;
         p.cooldown = 0.4;
         ctx.onRebound(p, canPutback);
         return;
       }
-      steerTo(p, ball.x, ball.y, 1.12, ctx, dt);
+      steerTo(p, ball.x, ball.y, hasTitan ? 1.2 : 1.12, ctx, dt);
       continue;
     }
 
@@ -524,8 +570,6 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
   const { ball, players } = ctx;
   const dir = getAttackDir(p.team);
   const targetHoopX = getTargetHoopX(p.team);
-  const tactic = p.team === 'home' ? ctx.homeTactic : ctx.awayTactic;
-  const tacMeta = TACTIC_META[tactic];
 
   const distHoop = Math.hypot(targetHoopX - p.x, HOOP_Y - p.y);
   const inFrontCourt = dir === 1 ? p.x > COURT_W * 0.44 : p.x < COURT_W * 0.56;
@@ -533,7 +577,7 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
   const mates = players.filter((m) => m.team === p.team && m.data.id !== p.data.id);
   const defenders = players.filter((d) => d.team !== p.team && d.action !== 'ankle_broken');
 
-  // Nearest defender check
+  // Nearest defender check (used for real-time 4-way skill counter!)
   let nearestDef: CourtPlayerState | null = null;
   let nearestDefDist = 999;
   for (const d of defenders) {
@@ -544,15 +588,15 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
     }
   }
 
-  // Better passers spot weak-side cuts sooner. Keep the base style from the pregame tactic.
-  const vision = 1 + (getEffectiveStat(p, 'pas', ctx) - 75) * 0.006;
-  // Fast-break full-court outlet pass if a teammate is way ahead downcourt!
+  const vision = 1 + (getEffectiveStat(p, 'pas', ctx) - 75) * 0.006 + (hasSkill(p, 'nolook_dime') ? 0.25 : 0);
+
+  // Fast-break full-court outlet pass
   if (!inFrontCourt && p.cooldown <= 0) {
     const streaker = mates.find((m) => (m.x - p.x) * dir > 180);
     if (streaker && Math.random() < dt * 4.5 * vision) {
       p.cooldown = 0.5;
-      const noLook = p.data.skill === 'nolook_dime' && p.skillCooldown <= 0;
-      if (noLook) p.skillCooldown = 20;
+      const noLook = hasSkill(p, 'nolook_dime') && p.skillCooldown <= 0;
+      if (noLook) p.skillCooldown = 18;
       ctx.onPass(
         p,
         streaker,
@@ -565,88 +609,139 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
   }
 
   const urgentShot = ctx.shotClock <= 2.3 && distHoop < 460;
+  const isDunker = hasStyle(p, 'dunk');
+  const isShooter = hasStyle(p, 'shoot');
+  const isTrickster = hasStyle(p, 'trick');
 
   if (inFrontCourt && (p.cooldown <= 0 || urgentShot)) {
     const sht = getEffectiveStat(p, 'sht', ctx);
     const dnk = getEffectiveStat(p, 'dnk', ctx);
 
-    // 1. SIDE-PROFILE LAUNCH DUNK from free-throw line / paint!
-    if (distHoop < 175 && !behindArc && (dnk >= 64 || distHoop < 105 || urgentShot)) {
-      const canMeteor =
-        (p.data.skill === 'meteor_dunk' && p.skillCooldown <= 0) ||
-        (inZone(p.team, ctx) && p.skillCooldown < 8);
-      if (canMeteor) p.skillCooldown = 22;
-      ctx.onStartDunk(p, canMeteor ? 'meteor_dunk' : null);
+    // 1. SIDE-PROFILE LAUNCH DUNK! (🔥 Dunk counters 🎯 Shoot!)
+    const dunkReach = hasSkill(p, 'meteor_dunk') || hasSkill(p, 'windmill_flight') ? 195 : isDunker ? 182 : 165;
+    if (distHoop < dunkReach && !behindArc && (dnk >= 64 || isDunker || distHoop < 105 || urgentShot)) {
+      let dunkSkill: SkillId | null = null;
+      if (p.skillCooldown <= 0 || inZone(p.team, ctx)) {
+        if (nearestDef && nearestDefDist < 42 && hasSkill(p, 'poster_slam')) dunkSkill = 'poster_slam';
+        else if (distHoop > 140 && hasSkill(p, 'windmill_flight')) dunkSkill = 'windmill_flight';
+        else if (hasSkill(p, 'meteor_dunk')) dunkSkill = 'meteor_dunk';
+        else dunkSkill = firstSkillOfStyle(p, 'dunk');
+      }
+      if (dunkSkill) p.skillCooldown = 19;
+      const counterOutcome: CounterOutcome =
+        nearestDef && (isDunker || dunkSkill)
+          ? checkStyleAgainstDefender('dunk', nearestDef.equippedSkills)
+          : 'neutral';
+      ctx.onStartDunk(p, dunkSkill, nearestDef, counterOutcome);
       return;
     }
 
-    // 2. FAST-BREAK / PICK & ROLL ALLEY-OOP LOB!
+    // 2. ALLEY-OOP LOB! (⚡ Trick sky_alley_oop)
     const lobTarget = mates.find(
       (m) =>
-        Math.hypot(m.x - targetHoopX, m.y - HOOP_Y) < 165 &&
-        m.data.stats.dnk >= 76 &&
+        Math.hypot(m.x - targetHoopX, m.y - HOOP_Y) < 170 &&
+        (m.data.stats.dnk >= 74 || hasStyle(m, 'dunk')) &&
         m.action !== 'dunk_flight',
     );
     const lobChance =
-      (p.data.skill === 'sky_alley_oop' ? 0.58 : 0.24) *
-      tacMeta.dunkBias * vision *
+      (hasSkill(p, 'sky_alley_oop') ? 0.65 : 0.24) *
+      vision *
       (p.team === 'home' && ctx.homeRelics.has('lob_city_wires') ? 1.5 : 1);
-    if (lobTarget && distHoop > 145 && distHoop < 440 && Math.random() < lobChance * dt * 4.6) {
+    if (lobTarget && distHoop > 140 && distHoop < 440 && Math.random() < lobChance * dt * 4.6) {
       const useSkill: SkillId | null =
-        p.data.skill === 'sky_alley_oop' && p.skillCooldown <= 0 ? 'sky_alley_oop' : null;
-      if (useSkill) p.skillCooldown = 22;
+        hasSkill(p, 'sky_alley_oop') && p.skillCooldown <= 0 ? 'sky_alley_oop' : null;
+      if (useSkill) p.skillCooldown = 19;
       p.cooldown = 0.7;
       ctx.onPass(p, lobTarget, useSkill, true, p.chemistryPartners.includes(lobTarget.data.id));
       return;
     }
 
-    // 3. ANKLE BREAKER 40-CROSSOVER 1v1!
-    if (nearestDef && nearestDefDist < 54 && nearestDef.action !== 'ankle_broken') {
+    // 3. ANKLE BREAKER / EURO PHANTOM 40-CROSSOVER 1v1! (⚡ Trick counters 🔥 Dunk, weak vs 🛡️ Defense!)
+    if (nearestDef && nearestDefDist < 58 && nearestDef.action !== 'ankle_broken') {
       const hasAnkleRelic = p.team === 'home' && ctx.homeRelics.has('ankle_reaper');
-      const hasAnkleSkill = p.data.skill === 'ankle_breaker' && p.skillCooldown <= 0;
-      const crossChance =
-        (hasAnkleSkill ? 0.62 : 0.24) * tacMeta.isoBias * (hasAnkleRelic ? 1.85 : 1);
-      if (Math.random() < crossChance * dt * 4.6) {
-        if (hasAnkleSkill) p.skillCooldown = 20;
-        ctx.onAnkleBreaker(p, nearestDef);
+      const hasAnkle = hasSkill(p, 'ankle_breaker');
+      const hasEuro = hasSkill(p, 'euro_phantom');
+      const counterOutcome: CounterOutcome = checkStyleAgainstDefender('trick', nearestDef.equippedSkills);
+      const lockPenalty = hasSkill(nearestDef, 'perimeter_lock') ? 0.72 : 1;
+
+      let crossChance =
+        (hasAnkle || hasEuro ? 0.56 : isTrickster ? 0.42 : 0.22) *
+        (hasAnkleRelic ? 1.7 : 1) *
+        lockPenalty;
+      if (counterOutcome === 'counter') crossChance *= 1.55;
+      if (counterOutcome === 'countered') crossChance *= 0.6;
+
+      if (Math.random() < crossChance * dt * 4.5) {
+        let trickSkill: SkillId | null = null;
+        if (p.skillCooldown <= 0) {
+          if (distHoop < 220 && hasEuro) trickSkill = 'euro_phantom';
+          else if (hasAnkle) trickSkill = 'ankle_breaker';
+          else if (hasEuro) trickSkill = 'euro_phantom';
+        }
+        if (trickSkill) p.skillCooldown = 18;
+        ctx.onAnkleBreaker(p, nearestDef, trickSkill, counterOutcome);
         return;
       }
     }
 
-    // 4. THREE-POINT / MID-RANGE JUMP SHOT!
-    const inShootRange = distHoop < 310;
-    const openBonus = nearestDefDist > 52 ? 1.65 : nearestDefDist > 34 ? 1.0 : 0.45;
-    const shootDesire =
-      urgentShot
-        ? 1.0
-        : inShootRange && behindArc
-          ? ((sht - 55) / 45) * 0.42 * tacMeta.threeBias * openBonus
-          : distHoop < 210
-            ? ((sht - 54) / 45) * 0.34 * openBonus
-            : 0;
+    // 4. THREE-POINT / MID-RANGE JUMP SHOT! (🎯 Shoot counters 🛡️ Defense, weak vs 🔥 Dunk!)
+    const maxThreeRange = hasSkill(p, 'logo_cannon') ? 415 : 318;
+    const inShootRange = distHoop < maxThreeRange;
+    const openBonus = nearestDefDist > 52 ? 1.65 : nearestDefDist > 34 ? 1.05 : 0.48;
+    const shooterBias = isShooter ? 1.42 : 0.92;
+    const shootCounter: CounterOutcome =
+      nearestDef && (isShooter || behindArc)
+        ? checkStyleAgainstDefender('shoot', nearestDef.equippedSkills)
+        : 'neutral';
+    const counterDesireMult = shootCounter === 'counter' ? 1.32 : shootCounter === 'countered' ? 0.85 : 1;
+
+    const shootDesire = urgentShot
+      ? 1.0
+      : inShootRange && behindArc
+        ? ((sht - 52) / 45) * 0.44 * shooterBias * openBonus * counterDesireMult
+        : distHoop < 215
+          ? ((sht - 52) / 45) * 0.34 * openBonus * (hasSkill(p, 'fadeaway_crown') ? 1.45 : 1)
+          : 0;
 
     if (urgentShot || (shootDesire > 0 && Math.random() < shootDesire * dt * 4.8)) {
       let skill: SkillId | null = null;
       let isFadeaway = false;
-      if (behindArc && p.data.skill === 'stepback_three' && (p.skillCooldown <= 0 || urgentShot)) {
-        skill = 'stepback_three';
-        p.skillCooldown = 20;
-        p.x = Math.max(40, Math.min(COURT_W - 40, p.x - dir * 18));
-      } else if (!behindArc && p.data.skill === 'fadeaway_crown' && p.skillCooldown <= 0) {
-        skill = 'fadeaway_crown';
-        isFadeaway = true;
-        p.skillCooldown = 20;
-      } else if (nearestDefDist < 36 && !behindArc) {
-        isFadeaway = true;
+      if (behindArc) {
+        if (distHoop > 305 && hasSkill(p, 'logo_cannon') && (p.skillCooldown <= 0 || urgentShot)) {
+          skill = 'logo_cannon';
+          p.skillCooldown = 18;
+        } else if (hasSkill(p, 'catch_splash') && p.bondLevel > 0 && p.skillCooldown <= 0) {
+          skill = 'catch_splash';
+          p.skillCooldown = 16;
+        } else if (hasSkill(p, 'stepback_three') && (p.skillCooldown <= 0 || urgentShot)) {
+          skill = 'stepback_three';
+          p.skillCooldown = 18;
+          p.x = Math.max(40, Math.min(COURT_W - 40, p.x - dir * 18));
+        } else if (hasSkill(p, 'logo_cannon') && p.skillCooldown <= 0) {
+          skill = 'logo_cannon';
+          p.skillCooldown = 18;
+        } else if (hasSkill(p, 'catch_splash') && p.skillCooldown <= 0) {
+          skill = 'catch_splash';
+          p.skillCooldown = 18;
+        }
+      } else {
+        if (hasSkill(p, 'fadeaway_crown') && p.skillCooldown <= 0) {
+          skill = 'fadeaway_crown';
+          isFadeaway = true;
+          p.skillCooldown = 18;
+        } else if (nearestDefDist < 36) {
+          isFadeaway = true;
+        }
       }
-      ctx.onShoot(p, behindArc, skill, isFadeaway);
+      ctx.onShoot(p, behindArc, skill, isFadeaway, nearestDef, shootCounter);
       return;
     }
 
-    // 5. SMART PASS to open teammate!
+    // 5. SMART PASS to open teammate (driven by passer's skill & teammate's counter advantage!)
     const passDesire =
-      (tactic === 'splash_three' ? 0.65 : tactic === 'iso_hero' ? 0.22 : 0.45) *
-      (nearestDefDist < 42 ? 1.55 : 0.8) * vision;
+      (hasSkill(p, 'nolook_dime') ? 0.68 : isTrickster ? 0.56 : 0.42) *
+      (nearestDefDist < 42 ? 1.55 : 0.85) *
+      vision;
     if (Math.random() < passDesire * dt * 3.8) {
       let bestMate: CourtPlayerState | null = null;
       let bestScore = -999;
@@ -654,20 +749,22 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
         const mDefSpace = Math.min(...defenders.map((d) => Math.hypot(d.x - m.x, d.y - m.y)), 180);
         const progress = (m.x - p.x) * dir;
         const isGolden = p.chemistryPartners.includes(m.data.id);
+        const catchBonus = hasSkill(m, 'catch_splash') && isBehindThreePointArc(m.x, m.y, p.team) ? 45 : 0;
         const score =
           progress * 0.35 +
           mDefSpace * 1.1 +
           (isGolden ? 45 : 0) +
-          (tactic === 'splash_three' && isBehindThreePointArc(m.x, m.y, p.team) ? m.data.stats.sht * 0.55 : 0) +
-          (Math.hypot(m.x - targetHoopX, m.y - HOOP_Y) < 160 ? m.data.stats.dnk * 0.55 : 0);
+          catchBonus +
+          (isBehindThreePointArc(m.x, m.y, p.team) && hasStyle(m, 'shoot') ? m.data.stats.sht * 0.6 : 0) +
+          (Math.hypot(m.x - targetHoopX, m.y - HOOP_Y) < 165 && hasStyle(m, 'dunk') ? m.data.stats.dnk * 0.6 : 0);
         if (score > bestScore) {
           bestScore = score;
           bestMate = m;
         }
       }
       if (bestMate && bestScore > 46) {
-        const canNoLook = p.data.skill === 'nolook_dime' && p.skillCooldown <= 0;
-        if (canNoLook) p.skillCooldown = 20;
+        const canNoLook = hasSkill(p, 'nolook_dime') && p.skillCooldown <= 0;
+        if (canNoLook) p.skillCooldown = 18;
         p.cooldown = 0.5;
         ctx.onPass(
           p,
@@ -681,18 +778,19 @@ function stepBallHandlerAI(p: CourtPlayerState, ctx: BasketballAiContext, dt: nu
     }
   }
 
-  // 6. Sprint full-throttle downcourt & attack rim!
+  // 6. Drive / Space based on player's own equipped skill style!
   let driveX = targetHoopX - dir * 82;
   let driveY = HOOP_Y;
-  if (inFrontCourt && tactic === 'splash_three' && p.data.stats.sht >= 82) {
-    driveX = targetHoopX - dir * (ARC_RADIUS + 20);
+  if (inFrontCourt && isShooter && !isDunker && p.data.stats.sht >= 80) {
+    const shootOffset = hasSkill(p, 'logo_cannon') ? ARC_RADIUS + 46 : ARC_RADIUS + 18;
+    driveX = targetHoopX - dir * shootOffset;
     driveY = HOOP_Y + Math.sin(p.animTime * 2.1 + p.slotIndex) * 115;
   } else if (nearestDef && nearestDefDist < 56) {
     driveX = p.x + dir * 70;
     driveY = Math.max(46, Math.min(COURT_H - 46, p.y + (p.y < nearestDef.y ? -55 : 55)));
   }
 
-  steerTo(p, driveX, driveY, inFrontCourt ? 1.02 : 1.24, ctx, dt);
+  steerTo(p, driveX, driveY, inFrontCourt ? 1.03 : 1.24, ctx, dt);
   p.action = 'dribble';
   syncHeldBallDribble(p, ball, dt);
 }
@@ -706,12 +804,11 @@ function stepOffBallOffense(
 ): void {
   const dir = getAttackDir(p.team);
   const targetHoopX = getTargetHoopX(p.team);
-  const tactic = p.team === 'home' ? ctx.homeTactic : ctx.awayTactic;
 
-  // PICK & ROLL PHYSICAL SCREENING IN FRONTCOURT!
-  if (tactic === 'pick_roll' && p.data.role === 'BIG' && owner && owner.data.id !== p.data.id) {
+  // Natural pick-and-roll synergy when a BIG or dunker pairs with a trick/shoot handler!
+  if (p.data.role === 'BIG' && !hasStyle(p, 'shoot') && owner && owner.data.id !== p.data.id) {
     const ownerDistHoop = Math.hypot(owner.x - targetHoopX, owner.y - HOOP_Y);
-    if (ownerDistHoop > 180 && ownerDistHoop < 430) {
+    if (ownerDistHoop > 185 && ownerDistHoop < 400 && hasStyle(owner, 'trick')) {
       const screenX = owner.x + dir * 28;
       const screenY = owner.y + (owner.y > HOOP_Y ? -24 : 24);
       if (Math.hypot(screenX - p.x, screenY - p.y) < 24) {
@@ -731,8 +828,7 @@ function stepOffBallOffense(
       }
       steerTo(p, screenX, screenY, 1.15, ctx, dt);
       return;
-    } else if (ownerDistHoop <= 180) {
-      // ROLL HARD TO THE RIM FOR SIDE-VIEW ALLEY-OOP!
+    } else if (ownerDistHoop <= 185) {
       steerTo(p, targetHoopX - dir * 56, HOOP_Y + (p.y < HOOP_Y ? -24 : 24), 1.22, ctx, dt);
       return;
     }
@@ -741,19 +837,16 @@ function stepOffBallOffense(
   let tx: number;
   let ty: number;
 
-  if (tactic === 'iso_hero') {
-    tx = targetHoopX - dir * 130;
-    ty = p.slotIndex % 2 === 1 ? 48 : COURT_H - 48;
-  } else if (tactic === 'splash_three') {
-    tx = targetHoopX - dir * (ARC_RADIUS + 20);
+  if (hasStyle(p, 'shoot') && !hasStyle(p, 'dunk')) {
+    const distOut = hasSkill(p, 'logo_cannon') ? ARC_RADIUS + 42 : ARC_RADIUS + 18;
+    tx = targetHoopX - dir * distOut;
     const laneY = p.slotIndex === 0 ? HOOP_Y : p.slotIndex === 1 ? 56 : COURT_H - 56;
     ty = laneY + Math.sin(timeSec * 1.8 + p.slotIndex * 2) * 32;
   } else {
-    // Fast-break wing lanes & dunker spot!
     const wave = Math.sin(timeSec * 1.7 + p.slotIndex * 2.1);
-    if (p.data.role === 'BIG') {
+    if (p.data.role === 'BIG' || hasStyle(p, 'dunk')) {
       tx = targetHoopX - dir * (78 + wave * 34);
-      ty = HOOP_Y + Math.cos(timeSec * 1.4) * 52;
+      ty = HOOP_Y + Math.cos(timeSec * 1.4 + p.slotIndex) * 54;
     } else if (p.slotIndex === 1) {
       tx = targetHoopX - dir * (165 - Math.max(0, wave) * 85);
       ty = 66 + Math.max(0, wave) * 70;
@@ -779,8 +872,6 @@ function stepDefenseAI(
   const oppTeam = ctx.offenseTeam;
   const oppTargetHoopX = getTargetHoopX(oppTeam);
   const oppDir = getAttackDir(oppTeam);
-  const tactic = p.team === 'home' ? ctx.homeTactic : ctx.awayTactic;
-  const tacMeta = TACTIC_META[tactic];
 
   const myMan =
     ctx.players.find((o) => o.team === oppTeam && o.slotIndex === p.slotIndex) ??
@@ -788,21 +879,37 @@ function stepDefenseAI(
     ctx.players.find((o) => o.team === oppTeam)!;
 
   const guardingBall = owner && owner.data.id === myMan.data.id;
+  const isDefender = hasStyle(p, 'defense');
+  const hasRip = hasSkill(p, 'rip_steal');
+  const hasClamp = hasSkill(p, 'perimeter_lock');
 
-  // Steal swipe check
+  // Steal swipe check (🛡️ Defense counters ⚡ Trick!)
   if (guardingBall && owner && ballInHand(ctx.ball, owner) && p.cooldown <= 0) {
     const dist = Math.hypot(owner.x - p.x, owner.y - p.y);
-    if (dist < 28) {
+    const swipeRange = hasRip ? 34 : hasClamp ? 31 : 27;
+    if (dist < swipeRange) {
       const defStat = getEffectiveStat(p, 'def', ctx);
       const spdStat = getEffectiveStat(owner, 'spd', ctx);
-      const stealProb =
-        (0.05 + Math.max(0, (defStat - spdStat) * 0.003)) *
-        tacMeta.defAggression;
+      const counterOutcome: CounterOutcome = checkStyleAgainstDefender('defense', owner.equippedSkills);
+      let stealProb = 0.055 + Math.max(0, (defStat - spdStat) * 0.003);
+      if (hasRip) stealProb *= 2.15;
+      else if (hasClamp) stealProb *= 1.5;
+      else if (isDefender) stealProb *= 1.25;
+      if (counterOutcome === 'counter') stealProb *= 1.75;
+      if (counterOutcome === 'countered') stealProb *= 0.65;
+
       if (Math.random() < stealProb * dt * 2.6) {
+        const usedSkill: SkillId | null =
+          hasRip && p.skillCooldown <= 0
+            ? 'rip_steal'
+            : hasClamp && p.skillCooldown <= 0
+              ? 'perimeter_lock'
+              : null;
+        if (usedSkill) p.skillCooldown = 18;
         p.action = 'steal_swipe';
         p.actionTimer = 0.28;
         p.cooldown = 1.15;
-        ctx.onSteal(p, owner);
+        ctx.onSteal(p, owner, usedSkill, counterOutcome);
         return;
       }
     }
@@ -812,22 +919,21 @@ function stepDefenseAI(
   let ty: number;
 
   if (guardingBall && owner) {
-    // Stay between ball-handler and the basket they are attacking!
     const ang = Math.atan2(owner.y - HOOP_Y, owner.x - oppTargetHoopX);
     const dist = Math.hypot(owner.x - oppTargetHoopX, owner.y - HOOP_Y);
-    const gap = tactic === 'lockdown_d' ? 24 : 32;
-    tx = oppTargetHoopX + Math.cos(ang) * Math.max(24, dist - gap);
-    ty = HOOP_Y + Math.sin(ang) * Math.max(24, dist - gap);
-  } else if (p.data.role === 'BIG') {
-    // Rim Protector sprints back to guard the paint!
-    tx = oppTargetHoopX - oppDir * 68;
+    const gap = hasClamp || hasRip ? 22 : isDefender ? 26 : 32;
+    tx = oppTargetHoopX + Math.cos(ang) * Math.max(22, dist - gap);
+    ty = HOOP_Y + Math.sin(ang) * Math.max(22, dist - gap);
+  } else if (p.data.role === 'BIG' || hasSkill(p, 'rim_fortress')) {
+    tx = oppTargetHoopX - oppDir * 66;
     ty = HOOP_Y * 0.65 + myMan.y * 0.35;
   } else {
     tx = myMan.x * 0.72 + oppTargetHoopX * 0.28;
     ty = myMan.y * 0.72 + HOOP_Y * 0.28;
   }
 
-  steerTo(p, tx, ty, guardingBall ? 1.08 * Math.min(1.16, tacMeta.defAggression) : 1.08, ctx, dt);
+  const defSpeed = guardingBall ? (isDefender ? 1.16 : 1.08) : 1.08;
+  steerTo(p, tx, ty, defSpeed, ctx, dt);
   p.facingX = (owner ? owner.x : myMan.x) >= p.x ? 1 : -1;
 }
 
@@ -854,7 +960,6 @@ function steerTo(
   const dy = ty - p.y;
   const dist = Math.hypot(dx, dy);
   const spd = getEffectiveStat(p, 'spd', ctx);
-  // Blistering NBA Jam arcade sprint speed!
   const maxSpd = (165 + spd * 1.45) * speedScale;
 
   if (dist > 4) {

@@ -1,12 +1,26 @@
+export type SkillStyle = 'dunk' | 'shoot' | 'defense' | 'trick';
+
 export type SkillId =
-  | 'ankle_breaker'
+  // 🔥 暴扣系 (dunk) -> beats shoot
   | 'meteor_dunk'
-  | 'sky_alley_oop'
+  | 'titan_board'
+  | 'poster_slam'
+  | 'windmill_flight'
+  // 🎯 遠射系 (shoot) -> beats defense
   | 'stepback_three'
-  | 'nolook_dime'
-  | 'chasedown_block'
   | 'fadeaway_crown'
-  | 'titan_board';
+  | 'logo_cannon'
+  | 'catch_splash'
+  // 🛡️ 封鎖系 (defense) -> beats trick
+  | 'chasedown_block'
+  | 'rip_steal'
+  | 'rim_fortress'
+  | 'perimeter_lock'
+  // ⚡ 技巧系 (trick) -> beats dunk
+  | 'ankle_breaker'
+  | 'nolook_dime'
+  | 'sky_alley_oop'
+  | 'euro_phantom';
 
 export type Archetype =
   | 'slasher'
@@ -47,8 +61,6 @@ export type BodyBuild = 'lean' | 'athletic' | 'tank';
 
 export type JerseyPattern = 'solid' | 'stripes' | 'trim' | 'sash' | 'flame';
 
-export type TacticStyle = 'pick_roll' | 'iso_hero' | 'splash_three' | 'lockdown_d';
-
 export type CourtTheme =
   | 'underground'
   | 'sunset_cage'
@@ -62,7 +74,7 @@ export interface PlayerStats {
   spd: number; // 速度/運球 1-99
   sht: number; // 投射/三分 1-99
   dnk: number; // 扣籃/終結 1-99
-  pas: number; // 傳球/視野 1-99
+  pas: number; // 組織/傳球 1-99
   def: number; // 防守/火鍋 1-99
 }
 
@@ -80,21 +92,25 @@ export interface AppearanceGene {
 }
 
 export interface PlayerData {
-  signature?: { kind: 'dunk' | 'three' | 'pass' | 'cross'; id: number };
   id: string;
   name: string;
   nickname: string;
   role: PlayerRole;
   archetype: Archetype;
   stats: PlayerStats;
-  skill: SkillId;
+  skill: SkillId; // Primary / initial signature skill
+  skills?: SkillId[]; // Up to 3 equipped skills active in match!
+  learnableSkills?: SkillId[]; // Optional custom personal learnable pool
+  signature?: { kind: 'dunk' | 'three' | 'pass' | 'cross'; id: number };
   appearance: AppearanceGene;
   rarity: 'core' | 'star' | 'legend';
   bio: string;
+  counterBonus?: boolean;
 }
 
 export interface SkillMeta {
   id: SkillId;
+  style: SkillStyle;
   name: string;
   enName: string;
   color: string;
@@ -119,13 +135,12 @@ export interface ClubPreset {
   badgeColor: string;
   badgeAccent: string;
   kit: TeamKit;
-  tactic: TacticStyle;
   starters: PlayerData[]; // length 3: [PG, WING, BIG]
-  bench: PlayerData[]; // length 2
+  bench: PlayerData[]; // used for 4-game Cup quick mode; Career starts with 3 starters only!
 }
 
 export interface OpponentClub {
-  round: number; // 1..4
+  round: number; // 1..6
   stageName: string;
   court: CourtTheme;
   courtName: string;
@@ -136,7 +151,6 @@ export interface OpponentClub {
   styleNote: string;
   aceQuote: string;
   kit: TeamKit;
-  tactic: TacticStyle;
   starters: PlayerData[]; // length 3
   bench: PlayerData[];
 }
@@ -173,7 +187,7 @@ export interface ChemistryLink {
 }
 
 // ============================================================
-// Live 3v3 Half-Court Engine State
+// Live 3v3 Full-Court Engine State
 // ============================================================
 
 export type PlayerAction =
@@ -214,14 +228,13 @@ export interface BallState {
   flightMode: BallFlightMode;
   targetPlayerId: string | null;
   shotValue: 2 | 3;
-  shotWillMake: boolean; // calculated with real physics + blockability!
+  shotWillMake: boolean;
   shotShooterId: string | null;
   activeSkill: SkillId | null;
   isOnFireBall: boolean;
   isBuzzerShot: boolean;
   dribblePhase: number;
   trail: BallTrailPoint[];
-  // Custom 30 Three-Point, 40 Crossover & 20 Pass Choreography Fields
   activeThreeId?: number | null;
   activePassId?: number | null;
   shotStartX?: number;
@@ -253,6 +266,7 @@ export interface CourtPlayerState {
   data: PlayerData;
   team: TeamSide;
   slotIndex: number; // 0=PG, 1=WING, 2=BIG
+  equippedSkills: SkillId[]; // Up to 3 active skills on court!
   x: number;
   y: number;
   z: number;
@@ -269,7 +283,7 @@ export interface CourtPlayerState {
   skillCooldown: number;
   streak: number; // 0..3+ (2=blue heat, 3+=ON FIRE!)
   subBuffTimer: number;
-  bondLevel: number; // Level of the last completed pass to this player, cleared on loss of possession
+  bondLevel: number;
   dunkTargetX: number;
   dunkTargetY: number;
   dunkStartX: number;
@@ -281,7 +295,6 @@ export interface CourtPlayerState {
   dunkSpinScaleX: number;
   dunkBallScale: number;
   rimHangTimer: number;
-  // 40-Crossover & 30-Three-Point Choreography States
   activeCrossoverId: number | null;
   crossoverProgress: number;
   crossoverStartX: number;
@@ -365,14 +378,16 @@ export interface MatchStats {
   awayBlocks: number;
   homeSkillsUsed: number;
   awaySkillsUsed: number;
+  homeCounters: number;
+  awayCounters: number;
   clutchSuccesses: number;
 }
 
 export interface MatchHudState {
   goalCount?: number;
   phase: MatchPhase;
-  clockSec: number; // counts down from 150 to 0
-  shotClock: number; // 14s countdown
+  clockSec: number;
+  shotClock: number;
   isOvertime: boolean;
   targetScore: number;
   offenseTeam: TeamSide;
@@ -383,10 +398,8 @@ export interface MatchHudState {
   awayColor: string;
   homeScore: number;
   awayScore: number;
-  homeHype: number; // 0..100
+  homeHype: number;
   overdriveTimer: number;
-  homeTactic: TacticStyle;
-  awayTactic: TacticStyle;
   speedMultiplier: 1 | 1.5 | 2;
   awayHype: number;
   awayOverdriveTimer: number;
@@ -401,6 +414,13 @@ export interface MatchHudState {
     points: number;
     streak: number;
     subBuff: boolean;
+    skills: SkillId[];
+  }>;
+  awayStarters: Array<{
+    id: string;
+    name: string;
+    role: PlayerRole;
+    skills: SkillId[];
   }>;
   homeBench: PlayerData[];
   subsUsed: number;

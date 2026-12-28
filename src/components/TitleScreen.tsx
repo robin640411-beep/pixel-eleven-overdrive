@@ -3,7 +3,7 @@ import { loadUnlockedCrossoverIds } from '../engine/crossoverCatalog';
 import { loadUnlockedDunkIds } from '../engine/matchEngine';
 import { loadUnlockedPassIds } from '../engine/passCatalog';
 import { loadUnlockedThreeIds } from '../engine/threeCatalog';
-import { TACTIC_META } from '../game/data/formations';
+import { SKILL_META, STYLE_META } from '../game/data/formations';
 import { CUP_OPPONENTS, STARTER_CLUBS } from '../game/data/roster';
 import { CHAPTERS } from '../game/tour';
 import type { ClubPreset, OpponentClub } from '../game/types';
@@ -26,17 +26,15 @@ interface TitleScreenProps {
 const modes = { career: '街頭生涯', cup: '街頭爭霸盃', quick: '快速比賽' };
 type Mode = keyof typeof modes;
 
-// Four cup teams also play as career bosses. Give them a single quick-pick
-// group and keep the standard cup ratings for exhibition games.
 const opponentGroups = [
   { name: modes.cup, clubs: CUP_OPPONENTS },
   ...CHAPTERS.map(({ name, opponents, boss }) => ({
     name,
-    clubs: [...opponents, boss].filter(o => !CUP_OPPONENTS.some(c => c.enName === o.enName)),
+    clubs: [...opponents, boss].filter((o) => !CUP_OPPONENTS.some((c) => c.enName === o.enName)),
   })),
 ];
-const exhibitionClubs = opponentGroups.flatMap(g => g.clubs);
-const exhibitionCourts = CHAPTERS.map(c => c.boss);
+const exhibitionClubs = opponentGroups.flatMap((g) => g.clubs);
+const exhibitionCourts = CHAPTERS.map((c) => c.boss);
 
 const pixels = {
   ball: 'M6 0h4v1H6zM3 2h3v3L4 7 2 5V4h1zM1 6l2 2-2 2zM1 11l4-4 4 4-4 4H4v-1H3v-1H2v-2zM7 15l3-3 3 2-3 2H7zM15 6l-3 3-5-5V1h4v1h2v2h2zM14 13l-3-3 4-3v4h-1z',
@@ -48,25 +46,33 @@ const pixels = {
 };
 
 function Glyph({ name }: { name: keyof typeof pixels }) {
-  return <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
-    <path fillRule="evenodd" d={pixels[name]} />
-  </svg>;
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+      <path fillRule="evenodd" d={pixels[name]} />
+    </svg>
+  );
 }
 
 function TitleLogo() {
   return (
     <h1 className="arcade-logo" aria-label="熱血街球監督：絕殺 3v3">
       <span>熱血街球監督</span>
-      <strong>絕殺
+      <strong>
+        絕殺
         <svg aria-hidden="true" viewBox="0 0 142 74">
           <defs>
             <linearGradient id="slam-fill" x1="0" x2="0" y1="0" y2="1">
-              <stop stopColor="#ffe87b" /><stop offset=".5" stopColor="#ffb538" /><stop offset="1" stopColor="#ff7326" />
+              <stop stopColor="#ffe87b" />
+              <stop offset=".5" stopColor="#ffb538" />
+              <stop offset="1" stopColor="#ff7326" />
             </linearGradient>
           </defs>
-          <path fill="url(#slam-fill)" d="M0 3H44L50 9V30L43 37L50 44V65L44 71H0V56H33V44H10V30H33V18H0Z
+          <path
+            fill="url(#slam-fill)"
+            d="M0 3H44L50 9V30L43 37L50 44V65L44 71H0V56H33V44H10V30H33V18H0Z
             M92 3H136L142 9V30L135 37L142 44V65L136 71H92V56H125V44H102V30H125V18H92Z
-            M50 25H65L71 50L77 25H92L79 71H63Z" />
+            M50 25H65L71 50L77 25H92L79 71H63Z"
+          />
         </svg>
       </strong>
       <small>OVERDRIVE</small>
@@ -75,7 +81,13 @@ function TitleLogo() {
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
-  onSelectClub, onQuickKickoff, championshipsWon, onStartCareer, onContinue, saved, careerTitles,
+  onSelectClub,
+  onQuickKickoff,
+  championshipsWon,
+  onStartCareer,
+  onContinue,
+  saved,
+  careerTitles,
 }) => {
   const [showGallery, setShowGallery] = useState(false);
   const [mode, setMode] = useState<Mode | null>(null);
@@ -84,8 +96,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const [court, setCourt] = useState(CUP_OPPONENTS[0]);
   const replaceSave = useRef<HTMLDialogElement>(null);
   const unlockedCount =
-    loadUnlockedDunkIds().length + loadUnlockedCrossoverIds().length +
-    loadUnlockedThreeIds().length + loadUnlockedPassIds().length;
+    loadUnlockedDunkIds().length +
+    loadUnlockedCrossoverIds().length +
+    loadUnlockedThreeIds().length +
+    loadUnlockedPassIds().length;
 
   const chooseMode = (next: Mode | null) => {
     setMode(next);
@@ -104,15 +118,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   return (
     <>
       <div className={`arcade-home${mode ? ' is-selecting' : ''}`}>
-        <div className="arcade-scene"><StreetPoster /></div>
+        <div className="arcade-scene">
+          <StreetPoster />
+        </div>
         <header className="arcade-nav">
           {mode ? (
-            <button className="arcade-back" onClick={() => chooseMode(null)}><Glyph name="go" /> 返回首頁</button>
+            <button className="arcade-back" onClick={() => chooseMode(null)}>
+              <Glyph name="go" /> 返回首頁
+            </button>
           ) : (
-            <div className="arcade-brand"><Glyph name="ball" /> STREET HOOPS</div>
+            <div className="arcade-brand">
+              <Glyph name="ball" /> STREET HOOPS
+            </div>
           )}
           <button className="arcade-book" onClick={() => setShowGallery(true)}>
-            <Glyph name="book" /> 動作圖鑑 <b>{unlockedCount}<span> / 190</span></b>
+            <Glyph name="book" /> 動作圖鑑{' '}
+            <b>
+              {unlockedCount}
+              <span> / 190</span>
+            </b>
           </button>
         </header>
 
@@ -125,8 +149,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 onClick={saved ? onContinue : () => chooseMode('career')}
               >
                 <span>
-                  <strong>{saved ? saved.ended ? '回顧街頭生涯' : '繼續街頭生涯' : modes.career}</strong>
-                  <small>{saved ? `${saved.club}・${saved.chapter}・${saved.games} 場` : '培養球員，累積羈絆，挑戰五大街區'}</small>
+                  <strong>
+                    {saved ? (saved.ended ? '回顧街頭生涯' : '繼續街頭生涯') : modes.career}
+                  </strong>
+                  <small>
+                    {saved
+                      ? `${saved.club}・${saved.chapter}・第 ${saved.games} / 30 戰`
+                      : '3 人起家招募至 6 人，學多招特技互剋稱霸 5 區 30 戰'}
+                  </small>
                 </span>
                 <Glyph name="go" />
               </button>
@@ -137,57 +167,97 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </button>
                 ))}
               </div>
-              {saved && <button className="arcade-new" onClick={() => chooseMode('career')}>＋ 展開新生涯</button>}
+              {saved && (
+                <button className="arcade-new" onClick={() => chooseMode('career')}>
+                  ＋ 展開新生涯
+                </button>
+              )}
             </div>
           </main>
         ) : (
           <main className="arcade-choose">
             <header>
-              <div><small>{modes[mode]}</small><h1>選擇你的球隊</h1></div>
-              <p>{mode === 'career'
-                ? '排好陣容就能觀賽。隊友一起上場、互相助攻，練出專屬配合。'
-                : mode === 'cup' ? '四場單淘汰賽。每次晉級都能補強陣容，帶隊奪冠。'
-                : '選好對手和球場，直接觀賞一場搶 21 分的對決。'}</p>
+              <div>
+                <small>{modes[mode]}</small>
+                <h1>選擇你的創隊三人組</h1>
+              </div>
+              <p>
+                {mode === 'career'
+                  ? '3 人起家最多招募至 6 人！每位球員有專屬技能池，靠「🔥暴扣→🎯遠射→🛡️封鎖→⚡技巧」特技互剋稱霸 5 大街區 30 戰！'
+                  : mode === 'cup'
+                    ? '四場單淘汰快打！調整對位特技互剋、招募傳奇球星奪冠。'
+                    : '自由挑選 30 支街頭勁旅與五大球場，直接開打搶 21 分！'}
+              </p>
             </header>
             <div className="arcade-teams" role="group" aria-label="你的球隊">
-              {STARTER_CLUBS.map(team => (
-                <button
-                  key={team.id} aria-pressed={team === club}
-                  style={{ '--team': team.badgeColor } as React.CSSProperties}
-                  onClick={() => setClub(team)}
-                >
-                  <span className="arcade-tick"><Glyph name="selected" /></span>
-                  <span className="arcade-faces">
-                    {team.starters.map(p => <PortraitCanvas key={p.id} player={p} kit={team.kit} />)}
-                  </span>
-                  <span className="arcade-team-info">
-                    <small>{team.enName}</small><strong>{team.name}</strong>
-                    <span>{TACTIC_META[team.tactic].name}</span>
-                  </span>
-                  <span className="arcade-lineup">{team.starters.map(p => p.name).join('  /  ')}</span>
-                </button>
-              ))}
+              {STARTER_CLUBS.map((team) => {
+                const styles = team.starters.map((p) => {
+                  const st = STYLE_META[SKILL_META[p.skill].style];
+                  return `${st.icon}${st.short}`;
+                });
+                return (
+                  <button
+                    key={team.id}
+                    aria-pressed={team === club}
+                    style={{ '--team': team.badgeColor } as React.CSSProperties}
+                    onClick={() => setClub(team)}
+                  >
+                    <span className="arcade-tick">
+                      <Glyph name="selected" />
+                    </span>
+                    <span className="arcade-faces">
+                      {team.starters.map((p) => (
+                        <PortraitCanvas key={p.id} player={p} kit={team.kit} />
+                      ))}
+                    </span>
+                    <span className="arcade-team-info">
+                      <small>{team.enName}</small>
+                      <strong>{team.name}</strong>
+                      <span>{styles.join(' ・ ')}</span>
+                    </span>
+                    <span className="arcade-lineup">
+                      {team.starters.map((p) => `${p.name}「${p.nickname}」`).join(' / ')}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             {mode === 'quick' && (
               <div className="arcade-versus">
-                <label>對手
-                  <select value={opp.enName} onChange={e => setOpp(exhibitionClubs[e.target.selectedIndex])}>
-                    {opponentGroups.map(g => (
+                <label>
+                  對手
+                  <select
+                    value={opp.enName}
+                    onChange={(e) => setOpp(exhibitionClubs[e.target.selectedIndex])}
+                  >
+                    {opponentGroups.map((g) => (
                       <optgroup key={g.name} label={g.name}>
-                        {g.clubs.map(o => <option key={o.enName} value={o.enName}>{o.name}</option>)}
+                        {g.clubs.map((o) => (
+                          <option key={o.enName} value={o.enName}>
+                            {o.name}
+                          </option>
+                        ))}
                       </optgroup>
                     ))}
                   </select>
                 </label>
-                <label>球場
-                  <select value={court.court} onChange={e => setCourt(exhibitionCourts[e.target.selectedIndex])}>
-                    {exhibitionCourts.map(o => <option key={o.court} value={o.court}>{o.courtName}</option>)}
+                <label>
+                  球場
+                  <select
+                    value={court.court}
+                    onChange={(e) => setCourt(exhibitionCourts[e.target.selectedIndex])}
+                  >
+                    {exhibitionCourts.map((o) => (
+                      <option key={o.court} value={o.court}>
+                        {o.courtName}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>
             )}
             <button className="arcade-primary" onClick={start}>
-              {mode === 'career' ? '展開街頭生涯' : mode === 'cup' ? '進入更衣室' : '開始比賽'}
+              {mode === 'career' ? '3 人創隊・展開街頭生涯' : mode === 'cup' ? '進入更衣室' : '開始比賽'}
               <Glyph name="go" />
             </button>
           </main>
@@ -199,7 +269,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         )}
         <dialog className="arcade-confirm" ref={replaceSave} aria-labelledby="replace-heading">
           <h2 id="replace-heading">要展開新生涯嗎？</h2>
-          <p>選擇「{club.name}」會覆蓋「{saved?.club}」的 {saved?.games} 場生涯存檔。原有的球員培養和羈絆將無法復原。</p>
+          <p>
+            選擇「{club.name}」會覆蓋「{saved?.club}」的 {saved?.games} 場生涯存檔。原有的球員特技培養和羈絆將無法復原。
+          </p>
           <div>
             <button onClick={() => replaceSave.current?.close()}>保留存檔</button>
             <button onClick={() => onStartCareer(club)}>確認覆蓋</button>

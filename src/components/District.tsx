@@ -1,7 +1,6 @@
 import { CHAPTERS } from '../game/tour';
-import type { Career } from '../game/career';
+import { GAMES_PER_CHAPTER, type Career } from '../game/career';
 
-// Street silhouettes in three planes, one palette for each district.
 const skies = [
   ['#413170', '#f17265', '#ffb94b', '#ffe197'],
   ['#1a205c', '#7848da', '#ea62ae', '#6fffff'],
@@ -88,16 +87,16 @@ export function District({ c }: { c: Career }) {
       <div className="cv-district-body">
         <div className="cv-district-meta">
           <span className="cv-label">DISTRICT 0{i + 1} / 05</span>
-          <span className="cv-stage-dots" aria-label={`本區進度 ${c.beaten.length} / 4`}>
-            {[0, 1, 2, 3].map((step) => {
-              const done = step < c.beaten.length || (step === 3 && c.champion);
+          <span className="cv-stage-dots" aria-label={`本區進度 ${c.beaten.length} / ${GAMES_PER_CHAPTER}`}>
+            {[0, 1, 2, 3, 4, 5].map((step) => {
+              const done = step < c.beaten.length || (step === 5 && c.champion);
               const current = step === c.beaten.length && !c.champion;
               return (
                 <span
                   key={step}
-                  className={`cv-sdot ${done ? 'done' : current ? 'now' : ''} ${step === 3 ? 'boss' : ''}`}
+                  className={`cv-sdot ${done ? 'done' : current ? 'now' : ''} ${step === 5 ? 'boss' : ''}`}
                 >
-                  {step === 3 ? '👑 霸主' : `第${step + 1}戰`}
+                  {step === 5 ? '👑 霸主' : `第${step + 1}戰`}
                 </span>
               );
             })}

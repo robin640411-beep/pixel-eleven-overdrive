@@ -33,6 +33,8 @@ function mockWin(): MatchResult {
       awayBlocks: 1,
       homeSkillsUsed: 5,
       awaySkillsUsed: 3,
+      homeCounters: 4,
+      awayCounters: 1,
       clutchSuccesses: 2,
     },
     highlights: [],

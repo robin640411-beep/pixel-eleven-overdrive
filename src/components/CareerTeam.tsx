@@ -1,36 +1,49 @@
 import { useRef, useState } from 'react';
-import { ARCHETYPE_LABEL, getPlayerOverall, SKILL_META } from '../game/data/formations';
+import {
+  ARCHETYPE_LABEL,
+  getEquippedSkills,
+  getPlayerOverall,
+  getPlayerSkillPool,
+  SKILL_META,
+  STYLE_META,
+} from '../game/data/formations';
 import { RELICS } from '../game/data/relics';
 import {
+  availablePoolSkills,
   BOND_RANKS,
   BOND_THRESHOLDS,
-  GEAR,
-  LEVELS,
-  MOVE_NAMES,
-  PATHS,
-  STATS,
-  TRAITS,
+  claimSkillPick,
   clubFor,
   effective,
+  GEAR,
   getOpponent,
   learn,
   level,
+  LEVELS,
   levelUpPending,
+  MAX_ROSTER,
+  MOVE_NAMES,
   moveName,
   pairs,
   penalty,
+  pendingSkillPicks,
   player,
   price,
   rank,
   seasonAwards,
+  skillSlots,
   statKeys,
+  STATS,
   swap,
+  toggleEquipSkill,
+  TRAITS,
   workout,
   type Bond,
   type Career,
   type Member,
 } from '../game/career';
 import { CHAPTERS } from '../game/tour';
+import type { SkillId } from '../game/types';
 import { PortraitCanvas } from './PortraitCanvas';
 
 export type MovePreview = { kind: 'dunk' | 'three' | 'cross' | 'pass'; id: number };
@@ -51,6 +64,28 @@ export function Meter({ value, max = 100, color }: { value: number; max?: number
 
 export function Photo({ c, m, size = 48 }: { c: Career; m: Member; size?: number }) {
   return <PortraitCanvas player={effective(m)} kit={clubFor(c).kit} size={size} />;
+}
+
+export function SkillBadges({ skills, compact = false }: { skills: SkillId[]; compact?: boolean }) {
+  return (
+    <span className="cv-skill-badges">
+      {skills.map((sid) => {
+        const sk = SKILL_META[sid];
+        const st = STYLE_META[sk.style];
+        return (
+          <span
+            key={sid}
+            className="cv-style-chip"
+            style={{ borderColor: st.color, color: sk.accent }}
+            title={`${sk.name}（${st.name}・剋${STYLE_META[st.beats].short}）`}
+          >
+            {st.icon}
+            {compact ? st.short : sk.name}
+          </span>
+        );
+      })}
+    </span>
+  );
 }
 
 export function SquadPicker({
@@ -75,13 +110,11 @@ export function SquadPicker({
     }
     if (!onPickB || !selectedB) return;
     if (id === selectedA) {
-      // Swap roles so clicking 1P promotes 2P -> 1P
       onPickA(selectedB);
       onPickB(selectedA);
     } else if (id === selectedB) {
       return;
     } else {
-      // Replace 2P smoothly with the newly tapped player
       onPickB(id);
     }
   };
@@ -92,8 +125,9 @@ export function SquadPicker({
         const id = m.data.id;
         const isA = id === selectedA;
         const isB = mode === 'duo' && id === selectedB;
-        const eff = effective(m, idx >= 3 && idx < 6);
+        const eff = effective(m, idx >= 3 && idx < MAX_ROSTER);
         const gear = m.gear != null ? GEAR[m.gear] : undefined;
+        const eq = getEquippedSkills(eff);
         return (
           <button
             type="button"
@@ -111,10 +145,11 @@ export function SquadPicker({
                 {m.data.role} · Lv.{level(m)} · {getPlayerOverall(eff)}
               </small>
               <div className="cv-pick-sub">
+                <span>{eq.map((s) => STYLE_META[SKILL_META[s].style].icon).join('')}</span>
                 <span className={penalty(m) ? 'c-warn' : ''}>疲勞 {m.fatigue}</span>
                 {gear && (
                   <span className="cv-gear-dot" style={{ color: gear.color }}>
-                    ● {gear.name.slice(0, 2)}
+                    ●{gear.name.slice(0, 2)}
                   </span>
                 )}
               </div>
@@ -140,28 +175,37 @@ export function Lineup({
   return (
     <aside className="cv-panel cv-lineup">
       <div className="cv-between">
-        <h3>先發陣容</h3>
+        <h3>
+          先發陣容 <small style={{ display: 'inline', color: 'var(--mint)' }}>({c.members.length}/{MAX_ROSTER}人)</small>
+        </h3>
         <button type="button" className="cv-link" onClick={edit}>
           管理球隊 →
         </button>
       </div>
-      {starting.map((m) => (
-        <button type="button" className="cv-person" key={m.data.id} onClick={edit}>
-          <Photo c={c} m={m} size={44} />
-          <span>
-            <b>
-              {m.data.name} <small>Lv.{level(m)}</small>
-            </b>
-            <small>
-              {m.data.role} · {SKILL_META[effective(m).skill].name}
-            </small>
-          </span>
-          <span>
-            <strong>{getPlayerOverall(effective(m))}</strong>
-            <small className={penalty(m) ? 'c-warn' : ''}>疲勞 {m.fatigue}</small>
-          </span>
-        </button>
-      ))}
+      {starting.map((m, idx) => {
+        const eff = effective(m);
+        const eq = getEquippedSkills(eff);
+        return (
+          <button type="button" className="cv-person" key={m.data.id} onClick={edit}>
+            <Photo c={c} m={m} size={44} />
+            <span style={{ minWidth: 0 }}>
+              <b>
+                {idx + 1}號 {m.data.name} <small>Lv.{level(m)}</small>
+              </b>
+              <SkillBadges skills={eq} compact />
+            </span>
+            <span>
+              <strong>{getPlayerOverall(eff)}</strong>
+              <small className={penalty(m) ? 'c-warn' : ''}>疲勞 {m.fatigue}</small>
+            </span>
+          </button>
+        );
+      })}
+      {c.members.length < MAX_ROSTER && (
+        <div className="cv-recruit-hint">
+          👥 還能招募 <b>{MAX_ROSTER - c.members.length}</b> 名球員（上限 {MAX_ROSTER} 人）
+        </div>
+      )}
       {!hideBond && best && <BondLine c={c} link={best} />}
       {c.rotation && (
         <div className="cv-rot-pill">
@@ -170,7 +214,7 @@ export function Lineup({
       )}
       {c.members.some(levelUpPending) && (
         <button type="button" className="cv-solid cv-fill" onClick={edit}>
-          ✨ 球員升級！前往挑選特質／進化
+          ✨ 球員升級！前往領取新特技／特質
         </button>
       )}
       {c.relics.length > 0 && (
@@ -248,7 +292,7 @@ export function Bonds({ c }: { c: Career }) {
         <div className="cv-label">TEAM CHEMISTRY</div>
         <h2>一起打過的球</h2>
         <p>
-          兩人一起上場獲得 2 點羈絆，互相助攻得分再加 1 點（每場上限 +2）。輪休或移到陪練隊都不會失去已累積的默契。
+          兩人一起上場獲得 2 點羈絆，互相助攻得分再加 1 點（每場上限 +2）。輪休板凳也不會失去已累積的默契。
         </p>
         <div className="cv-three">
           {[1, 2, 3].map((n) => (
@@ -286,13 +330,17 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
   );
   const p = c.members[index];
   const lv = level(p);
-  const data = effective(p, index >= 3 && index < 6);
-  const sk = SKILL_META[data.skill];
+  const slots = skillSlots(p);
+  const data = effective(p, index >= 3 && index < MAX_ROSTER);
+  const equipped = getEquippedSkills(data);
   const gear = p.gear != null ? GEAR[p.gear] : undefined;
   const canEdit = ['map', 'stop', 'prep'].includes(c.phase);
   const next = LEVELS[lv];
   const duo = pairs(c).find((b) => b.a === selected || b.b === selected);
   const swapFromIdx = swapFromId ? c.members.findIndex((m) => m.data.id === swapFromId) : -1;
+  const picksPending = pendingSkillPicks(p);
+  const unlearnedPool = availablePoolSkills(p);
+  const personalPool = getPlayerSkillPool(p.data);
 
   const handleCardClick = (clickedId: string, clickedIdx: number) => {
     if (swapFromId && swapFromIdx >= 0) {
@@ -316,8 +364,10 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
       <div className="cv-panel" ref={listRef}>
         <div className="cv-between">
           <div>
-            <h2>球隊陣容 ({c.members.length} 人)</h2>
-            <small>點卡片查看球員檔案；要調整先發與板凳，請按「⇄ 調換位置」</small>
+            <h2>
+              球隊名單 ({c.members.length} / {MAX_ROSTER} 人)
+            </h2>
+            <small>點卡片管理該球員的特技欄與裝備；要調整對位順序請按「⇄ 調換位置」</small>
           </div>
           {canEdit && (
             <button
@@ -330,28 +380,84 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
           )}
         </div>
 
+        <div className="cv-counter-rule" style={{ marginTop: 10 }}>
+          <span>⚡ 特技互剋</span>
+          <b>🔥暴扣 ➔ 🎯遠射 ➔ 🛡️封鎖 ➔ ⚡技巧 ➔ 🔥暴扣</b>
+        </div>
+
         {swapFromId && swapFromIdx >= 0 && (
           <div className="cv-swap-guide" role="status">
-            ⇄ 已鎖定 <b>{c.members[swapFromIdx].data.name}</b> — 請直接點選另一位球員完成位置互換
+            ⇄ 已鎖定 <b>{c.members[swapFromIdx].data.name}</b> — 請點選另一位球員完成位置互換
           </div>
         )}
 
-        {[
-          { title: '先發三人（場上出戰）', start: 0, end: 3 },
-          { title: `板凳席（${Math.min(Math.max(0, c.members.length - 3), 3)} / 3・可設 11 分輪替）`, start: 3, end: 6 },
-          ...(c.members.length > 6
-            ? [{ title: '陪練隊（輪休恢復體力・隨時調回）', start: 6, end: c.members.length }]
-            : []),
-        ].map((group) => (
-          <div key={group.title} className="cv-group">
-            <h4>{group.title}</h4>
+        <div className="cv-group">
+          <h4>先發三人（場上 1 / 2 / 3 號對位）</h4>
+          <div className="cv-roster-list">
+            {c.members.slice(0, 3).map((m, i) => {
+              const isSelected = m.data.id === p.data.id;
+              const isSwapSource = m.data.id === swapFromId;
+              const isSwapTarget = Boolean(swapFromId && !isSwapSource);
+              const eff = effective(m, false);
+              const eq = getEquippedSkills(eff);
+              const mGear = m.gear != null ? GEAR[m.gear] : undefined;
+              return (
+                <button
+                  type="button"
+                  key={m.data.id}
+                  className={`cv-roster-card ${isSelected ? 'selected' : ''} ${isSwapSource ? 'swap-source' : ''} ${isSwapTarget ? 'swap-target' : ''}`}
+                  aria-pressed={isSelected}
+                  onClick={() => handleCardClick(m.data.id, i)}
+                >
+                  <Photo m={m} c={c} size={44} />
+                  <div className="cv-rc-main">
+                    <div className="cv-rc-top">
+                      <span className="cv-lane-num">{i + 1}號</span>
+                      <strong>{m.data.name}</strong>
+                      <span className="cv-role-pill">{m.data.role}</span>
+                      <span className="cv-lv-pill">Lv.{level(m)}</span>
+                      {levelUpPending(m) && <span className="cv-up-pill">可學新技!</span>}
+                    </div>
+                    <div className="cv-rc-skills">
+                      <SkillBadges skills={eq} compact />
+                      {mGear && <small style={{ display: 'inline' }}>· 👟{mGear.name.slice(0, 2)}</small>}
+                    </div>
+                  </div>
+                  <div className="cv-rc-right">
+                    {isSwapTarget ? (
+                      <span className="cv-swap-here">⇄ 換到這</span>
+                    ) : isSwapSource ? (
+                      <span className="cv-swap-here source">已鎖定</span>
+                    ) : (
+                      <>
+                        <strong>{getPlayerOverall(eff)}</strong>
+                        <small className={penalty(m) ? 'c-warn' : ''}>疲勞 {m.fatigue}</small>
+                      </>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="cv-group">
+          <h4>
+            板凳席（{Math.max(0, c.members.length - 3)} / 3・輪休恢復體力＆設 11 分輪替）
+          </h4>
+          {c.members.length <= 3 ? (
+            <div className="cv-empty-bench">
+              目前為 <b>3 人創隊陣容</b>！透過街區「🌟 自由球員」或勝場「邀請對手王牌」，最多可擴充至 <b>6 人</b> 打造多元特技剋制軍團。
+            </div>
+          ) : (
             <div className="cv-roster-list">
-              {c.members.slice(group.start, group.end).map((m, offset) => {
-                const i = group.start + offset;
+              {c.members.slice(3, MAX_ROSTER).map((m, offset) => {
+                const i = 3 + offset;
                 const isSelected = m.data.id === p.data.id;
                 const isSwapSource = m.data.id === swapFromId;
                 const isSwapTarget = Boolean(swapFromId && !isSwapSource);
-                const eff = effective(m, i >= 3 && i < 6);
+                const eff = effective(m, true);
+                const eq = getEquippedSkills(eff);
                 const mGear = m.gear != null ? GEAR[m.gear] : undefined;
                 return (
                   <button
@@ -367,12 +473,12 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
                         <strong>{m.data.name}</strong>
                         <span className="cv-role-pill">{m.data.role}</span>
                         <span className="cv-lv-pill">Lv.{level(m)}</span>
-                        {levelUpPending(m) && <span className="cv-up-pill">可升級!</span>}
+                        {levelUpPending(m) && <span className="cv-up-pill">可學新技!</span>}
                       </div>
-                      <small>
-                        {SKILL_META[eff.skill].name}
-                        {mGear ? ` · 👟${mGear.name}` : ''}
-                      </small>
+                      <div className="cv-rc-skills">
+                        <SkillBadges skills={eq} compact />
+                        {mGear && <small style={{ display: 'inline' }}>· 👟{mGear.name.slice(0, 2)}</small>}
+                      </div>
                     </div>
                     <div className="cv-rc-right">
                       {isSwapTarget ? (
@@ -390,11 +496,11 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
                 );
               })}
             </div>
-          </div>
-        ))}
+          )}
+        </div>
 
         <p className="cv-footnote">
-          整場出賽疲勞 +16、輪替 +8、休息 −28；每累積 25 疲勞全能力 −3。輪休不會流失任何羈絆。
+          3 人開局出賽疲勞 +10；4–6 人後全場 +15、11 分輪替 +8、板凳輪休 −28 且拿 +8 XP。每累積 25 疲勞全能力 −3。
         </p>
       </div>
 
@@ -418,7 +524,7 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
           <div>
             <h2>{data.name}</h2>
             <small>
-              “{data.nickname}” · {ARCHETYPE_LABEL[data.archetype].name}
+              「{data.nickname}」 · {ARCHETYPE_LABEL[data.archetype].name}
             </small>
           </div>
           <strong>{getPlayerOverall(data)}</strong>
@@ -426,30 +532,69 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
 
         <p>{data.bio}</p>
 
-        {/* Level & XP Bar */}
+        {/* Level & XP Bar (Lv.1 .. Lv.10) */}
         <div className="cv-between">
           <b>
-            Lv.{lv} {p.path != null ? PATHS[p.path].name : ''}{' '}
-            {p.trait != null ? '· ' + TRAITS[p.trait].name : ''}
+            Lv.{lv} / 10 {p.trait != null ? '· ' + TRAITS[p.trait].name : ''}
           </b>
-          <small>{next ? `${p.xp} / ${next} XP` : '覺醒 MAX'}</small>
+          <small>{next ? `${p.xp} / ${next} XP` : '滿級傳說 MAX'}</small>
         </div>
         <Meter value={p.xp} max={next ?? Math.max(1, p.xp)} />
         <div className="cv-mini-stats">
-          <span>出場 <b>{p.games}</b></span>
-          <span>得分 <b>{p.points}</b></span>
-          <span>助攻 <b>{p.assists}</b></span>
-          <span>MVP <b>{p.mvp}</b></span>
+          <span>
+            出場 <b>{p.games}</b>
+          </span>
+          <span>
+            得分 <b>{p.points}</b>
+          </span>
+          <span>
+            助攻 <b>{p.assists}</b>
+          </span>
+          <span>
+            MVP <b>{p.mvp}</b>
+          </span>
           <span className={penalty(p) ? 'c-warn' : ''}>
             疲勞 <b>{p.fatigue}</b>
             {penalty(p) > 0 ? ` (−${penalty(p)})` : ''}
           </span>
         </div>
 
-        {/* Pending Level-Up Choices prominently highlighted */}
-        {canEdit && lv >= 3 && p.trait == null && (
+        {/* Pending Lv.3 / Lv.6 / Lv.8 Personal Skill Pick! */}
+        {canEdit && picksPending > 0 && unlearnedPool.length > 0 && (
           <div className="cv-upgrade-box">
-            <h3>✨ Lv.3 升級！選擇一個被動特質</h3>
+            <h3>✨ 升級解鎖！從 {data.name} 專屬技能池領取 1 招新特技（剩 {picksPending} 次）</h3>
+            <div className="cv-skill-lib">
+              {unlearnedPool.map((sid) => {
+                const sk = SKILL_META[sid];
+                const st = STYLE_META[sk.style];
+                return (
+                  <button
+                    type="button"
+                    key={sid}
+                    className="cv-skill-btn"
+                    style={{ borderColor: st.color }}
+                    onClick={() => update(claimSkillPick(c, selected, sid))}
+                  >
+                    <div className="cv-between">
+                      <b>
+                        {st.icon} {sk.name}
+                      </b>
+                      <span className="cv-style-tag" style={{ color: st.color }}>
+                        {st.short} ➔ 剋{STYLE_META[st.beats].short}
+                      </span>
+                    </div>
+                    <small>{sk.shortDesc}</small>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Pending Lv.5 Passive Trait Choice */}
+        {canEdit && lv >= 5 && p.trait == null && (
+          <div className="cv-upgrade-box">
+            <h3>🔥 Lv.5 覺醒！選擇一個專屬被動特質</h3>
             {TRAITS.map((t, i) => (
               <button
                 type="button"
@@ -463,27 +608,112 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
             ))}
           </div>
         )}
-        {canEdit && lv >= 5 && p.path == null && (
-          <div className="cv-upgrade-box">
-            <h3>🔥 Lv.5 覺醒！選擇進化方向</h3>
-            <small>固定專精路線並替換必殺技</small>
-            {PATHS.map((t, i) => (
-              <button
-                type="button"
-                className="cv-option"
-                key={t.name}
-                onClick={() => update(learn(c, selected, 'path', i))}
-              >
-                <b>
-                  {t.name} · {SKILL_META[t.skill].name}
-                </b>
-                <small>
-                  {STATS[t.stat]} +5 ・ {STATS[t.sub]} +3
-                </small>
-              </button>
-            ))}
+
+        {/* 3-Slot Active Skill Loadout Rack */}
+        <div className="cv-skill-section">
+          <div className="cv-between">
+            <h4>
+              ⚡ 實戰特技欄（已裝備 {equipped.length} / {slots} 格）
+            </h4>
+            <small>Lv.3 解鎖第 2 格・Lv.6 解鎖第 3 格</small>
           </div>
-        )}
+          <div className="cv-skill-slots">
+            {[0, 1, 2].map((slotIdx) => {
+              const unlocked = slotIdx < slots;
+              const sid = equipped[slotIdx];
+              const sk = sid ? SKILL_META[sid] : null;
+              const st = sk ? STYLE_META[sk.style] : null;
+              return (
+                <div
+                  key={slotIdx}
+                  className={`cv-slot-card ${unlocked ? (sk ? 'filled' : 'empty') : 'locked'}`}
+                  style={st ? { borderColor: st.color } : undefined}
+                >
+                  {!unlocked ? (
+                    <>
+                      <span className="cv-label">🔒 槽位 {slotIdx + 1}</span>
+                      <small>{slotIdx === 1 ? 'Lv.3 解鎖' : 'Lv.6 解鎖'}</small>
+                    </>
+                  ) : sk && st ? (
+                    <>
+                      <div className="cv-between" style={{ gap: 4 }}>
+                        <span style={{ color: st.color, fontSize: 11, fontWeight: 900, whiteSpace: 'nowrap' }}>
+                          {st.icon} {st.short}
+                        </span>
+                        <span className="cv-slot-beat" style={{ whiteSpace: 'nowrap' }}>
+                          剋{STYLE_META[st.beats].icon}
+                        </span>
+                      </div>
+                      <b>{sk.name}</b>
+                      <small>{sk.triggerHint}</small>
+                    </>
+                  ) : (
+                    <>
+                      <span className="cv-label">＋ 空特技槽</span>
+                      <small>點下方已學特技裝備</small>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Learned Skills Library (1-click toggle equip!) */}
+          <div className="cv-between" style={{ marginTop: 8 }}>
+            <small className="cv-picker-label">
+              已學會特技庫（共 {p.learnedSkills.length} 招・點擊即可自由裝備／卸下）：
+            </small>
+          </div>
+          <div className="cv-skill-lib">
+            {p.learnedSkills.map((sid) => {
+              const sk = SKILL_META[sid];
+              const st = STYLE_META[sk.style];
+              const active = equipped.includes(sid);
+              return (
+                <button
+                  type="button"
+                  key={sid}
+                  disabled={!canEdit || (active && equipped.length <= 1)}
+                  className={`cv-skill-btn ${active ? 'active' : ''}`}
+                  style={active ? { borderColor: st.color } : undefined}
+                  onClick={() => update(toggleEquipSkill(c, selected, sid))}
+                >
+                  <div className="cv-between">
+                    <b>
+                      {st.icon} {sk.name}
+                    </b>
+                    <span className={active ? 'c-mint' : ''}>
+                      {active ? '✓ 裝備中' : '點擊裝備'}
+                    </span>
+                  </div>
+                  <small>
+                    {st.name}（剋{STYLE_META[st.beats].short}）· {sk.shortDesc}
+                  </small>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Personal Skill Pool Preview */}
+          <div className="cv-pool-preview">
+            <small>
+              🎯 {data.name} 專屬可學池（於升級或球場特訓習得）：
+            </small>
+            <div className="cv-pool-tags">
+              {personalPool.map((sid) => {
+                const learned = p.learnedSkills.includes(sid);
+                const sk = SKILL_META[sid];
+                const st = STYLE_META[sk.style];
+                return (
+                  <span key={sid} className={`cv-pool-tag ${learned ? 'learned' : ''}`}>
+                    {st.icon} {sk.name}
+                    {learned ? ' ✓' : ''}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </div>
 
         {/* 5 Stat Bars */}
         <div className="cv-stats-wrap">
@@ -496,36 +726,29 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
           ))}
         </div>
 
-        {/* Clearly separated Signature Skill & Gear boxes */}
-        <div className="cv-two-info">
-          <div className="cv-note">
-            <div className="cv-note-label">⚡ 必殺技</div>
-            <strong style={{ color: sk.accent }}>{sk.name}</strong>
-            <p>{sk.shortDesc}</p>
-          </div>
-          <div className="cv-note">
-            <div className="cv-note-label">👟 穿戴裝備</div>
-            {gear ? (
-              <>
-                <strong style={{ color: gear.color }}>● {gear.name}</strong>
-                <p>
-                  {STATS[gear.stat]} +{gear.value}
-                  {gear.subStat && gear.subValue ? ` · ${STATS[gear.subStat]} +${gear.subValue}` : ''}
-                </p>
-              </>
-            ) : (
-              <>
-                <strong className="cv-empty-gear">尚未穿戴裝備</strong>
-                <p>於街區「球鞋商店」購置後可強化數值並變換球鞋／護具外觀</p>
-              </>
-            )}
-          </div>
+        {/* Gear box */}
+        <div className="cv-note">
+          <div className="cv-note-label">👟 穿戴裝備</div>
+          {gear ? (
+            <>
+              <strong style={{ color: gear.color }}>● {gear.name}</strong>
+              <p>
+                {STATS[gear.stat]} +{gear.value}
+                {gear.subStat && gear.subValue ? ` · ${STATS[gear.subStat]} +${gear.subValue}` : ''} — {gear.desc}
+              </p>
+            </>
+          ) : (
+            <>
+              <strong className="cv-empty-gear">尚未穿戴裝備</strong>
+              <p>於街區「球鞋商店」購置後可強化數值並變換球鞋／護具外觀</p>
+            </>
+          )}
         </div>
 
-        {/* Learned 190-Catalog Signature Moves with 1-Click Live Preview! */}
+        {/* Learned 190-Catalog Signature Moves */}
         {p.moves.length > 0 && (
           <div className="cv-moves-block">
-            <h4>🔥 已學會的專屬招式（實戰優先施放）</h4>
+            <h4>🎬 已學會的專屬實戰演出（190 招庫優先施放）</h4>
             <div className="cv-move-list">
               {p.moves.map((s, i) => {
                 const active = data.signature?.kind === s.kind && data.signature.id === s.id;
@@ -539,14 +762,10 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
                     >
                       <span className="cv-move-kind">{MOVE_NAMES[s.kind]}</span>
                       <b>{moveName(s)}</b>
-                      <small>{active ? '✓ 裝備中' : '點擊裝備'}</small>
+                      <small>{active ? '✓ 演出中' : '點擊裝備'}</small>
                     </button>
                     {onPreviewMove && (
-                      <button
-                        type="button"
-                        className="cv-preview-btn"
-                        onClick={() => onPreviewMove(s)}
-                      >
+                      <button type="button" className="cv-preview-btn" onClick={() => onPreviewMove(s)}>
                         ▶ 試看
                       </button>
                     )}
@@ -557,11 +776,11 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
           </div>
         )}
 
-        {/* Zero-Dropdown Pre-Game Workout! */}
+        {/* Zero-Dropdown Pre-Game Workout */}
         {c.phase === 'prep' && !c.workedOut && (
           <div className="cv-workout-box">
             <div className="cv-between">
-              <h4>💪 賽前加練（本戰限一次・+2 屬性・+8 XP）</h4>
+              <h4>💪 賽前加練（本戰限一次・+2 屬性・+10 XP）</h4>
               <span className="c-gold">＄{price(c, 60)}</span>
             </div>
             <div className="cv-workout-pills">
@@ -587,9 +806,9 @@ export function Roster({ c, update, onPreviewMove }: TeamProps) {
         )}
 
         <details>
-          <summary>成長里程碑說明</summary>
+          <summary>Lv.1–10 成長與特技里程碑</summary>
           <p>
-            每升 1 級全能力 +1。Lv.3 選特質、Lv.4 自動悟出招牌動作、Lv.5 選進化路線、Lv.6 覺醒再加 2 點全能力並學會第二招。
+            每升 1 級全能力 +1（Lv.6 與 Lv.10 額外 +2）。Lv.3 開啟第 2 特技欄並學新技、Lv.5 選被動特質、Lv.6 開啟第 3 特技欄並學新技、Lv.8 再學 1 招專屬特技；Lv.4 / 7 / 10 自動悟出專屬演出動作！
           </p>
         </details>
         {duo && duo.xp > 0 && <BondLine c={c} link={duo} />}
@@ -621,7 +840,7 @@ export function History({ c }: { c: Career }) {
         </section>
       )}
       <section className="cv-panel">
-        <span className="cv-label">SEASON RECORD</span>
+        <span className="cv-label">SEASON RECORD / {c.log.length} / 30 戰</span>
         <h2>
           {wins} 勝 {c.log.length - wins} 敗
         </h2>
@@ -634,7 +853,7 @@ export function History({ c }: { c: Career }) {
             <span>
               <b>{getOpponent(l.chapter, l.opponent).name}</b>
               <small>
-                {CHAPTERS[l.chapter].name} · {l.elite ? '菁英' : l.opponent === 3 ? '霸主' : '街頭賽'}
+                {CHAPTERS[l.chapter].name} · {l.elite ? '菁英' : l.opponent === 5 ? '霸主' : '街頭賽'}
               </small>
             </span>
             <span>

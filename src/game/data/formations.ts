@@ -5,21 +5,76 @@ import type {
   PlayerRole,
   SkillId,
   SkillMeta,
-  TacticStyle,
+  SkillStyle,
 } from '../types';
 
-export const SKILL_META: Record<SkillId, SkillMeta> = {
-  ankle_breaker: {
-    id: 'ankle_breaker',
-    name: '腳踝終結者',
-    enName: 'ANKLE BREAKER',
-    color: '#22d3ee',
-    accent: '#a5f3fc',
-    shortDesc: '極速雙重變向交叉運球，把對位防守者直接晃倒在地！',
-    triggerHint: '外圍一對一持球單打時發動',
+export interface StyleMeta {
+  id: SkillStyle;
+  name: string;
+  short: string;
+  icon: string;
+  color: string;
+  beats: SkillStyle;
+  beatenBy: SkillStyle;
+  rule: string;
+}
+
+// 4-Way Circular Skill Counter System:
+// 🔥 暴扣 ➔ 🎯 遠射 ➔ 🛡️ 封鎖 ➔ ⚡ 技巧 ➔ 🔥 暴扣
+export const STYLE_META: Record<SkillStyle, StyleMeta> = {
+  dunk: {
+    id: 'dunk',
+    name: '暴扣系',
+    short: '暴扣',
+    icon: '🔥',
+    color: '#ff5a36',
+    beats: 'shoot',
+    beatenBy: 'trick',
+    rule: '強硬飛扣碾壓遠射系，但怕技巧系靈巧晃斷',
   },
+  shoot: {
+    id: 'shoot',
+    name: '遠射系',
+    short: '遠射',
+    icon: '🎯',
+    color: '#c084fc',
+    beats: 'defense',
+    beatenBy: 'dunk',
+    rule: '外線冷箭拉爆封鎖系，但怕暴扣系硬衝內線',
+  },
+  defense: {
+    id: 'defense',
+    name: '封鎖系',
+    short: '封鎖',
+    icon: '🛡️',
+    color: '#10b981',
+    beats: 'trick',
+    beatenBy: 'shoot',
+    rule: '鐵血盯防識破技巧系，但怕遠射系超遠狙擊',
+  },
+  trick: {
+    id: 'trick',
+    name: '技巧系',
+    short: '技巧',
+    icon: '⚡',
+    color: '#22d3ee',
+    beats: 'dunk',
+    beatenBy: 'defense',
+    rule: '變向魔傳戲耍暴扣系，但怕封鎖系抄截大帽',
+  },
+};
+
+export const SKILL_STYLES: SkillStyle[] = ['dunk', 'shoot', 'defense', 'trick'];
+
+export function doesStyleBeat(attacker: SkillStyle, defender: SkillStyle): boolean {
+  return STYLE_META[attacker].beats === defender;
+}
+
+export const SKILL_META: Record<SkillId, SkillMeta> = {
+  // 🔥 暴扣系 (4)
   meteor_dunk: {
     id: 'meteor_dunk',
+    style: 'dunk',
     name: '流星戰斧暴扣',
     enName: 'METEOR TOMAHAWK',
     color: '#ff4d2e',
@@ -27,53 +82,9 @@ export const SKILL_META: Record<SkillId, SkillMeta> = {
     shortDesc: '罰球線內騰空飛扣炸框！籃框劇烈彎曲＋全場烈焰震屏',
     triggerHint: '切入禁區準備灌籃時發動',
   },
-  sky_alley_oop: {
-    id: 'sky_alley_oop',
-    name: '天際空中接力',
-    enName: 'SKY ALLEY-OOP',
-    color: '#f59e0b',
-    accent: '#fef08a',
-    shortDesc: '高拋妙傳直掛籃框上空，飛人凌空接球雙手爆扣！',
-    triggerHint: '隊友切向禁區時高拋發動',
-  },
-  stepback_three: {
-    id: 'stepback_three',
-    name: '後撤霓虹三分',
-    enName: 'STEP-BACK SPLASH',
-    color: '#a855f7',
-    accent: '#f0abfc',
-    shortDesc: '絲滑後撤步拉出超高彩虹弧線三分，空心刷網（+3分）！',
-    triggerHint: '三分線外拉開空檔起跳投射時發動',
-  },
-  nolook_dime: {
-    id: 'nolook_dime',
-    name: '不看人魔術傳',
-    enName: 'NO-LOOK DIME',
-    color: '#38bdf8',
-    accent: '#e0f2fe',
-    shortDesc: '電光背後秒傳撕開防線，接球者下一次出手命中率暴漲',
-    triggerHint: '組織進攻發現空檔隊友時發動',
-  },
-  chasedown_block: {
-    id: 'chasedown_block',
-    name: '釘板追魂火鍋',
-    enName: 'CHASEDOWN REJECT',
-    color: '#10b981',
-    accent: '#a7f3d0',
-    shortDesc: '騰空躍起半空扇飛對手投籃或灌籃，瞬間點燃全隊氣勢！',
-    triggerHint: '對手在禁區或近距離出手時發動',
-  },
-  fadeaway_crown: {
-    id: 'fadeaway_crown',
-    name: '帝王後仰跳投',
-    enName: 'CROWN FADEAWAY',
-    color: '#facc15',
-    accent: '#fef9c3',
-    shortDesc: '無解高難度背轉身後仰跳投，極難封蓋的華麗美技',
-    triggerHint: '中距離面對嚴防出手時發動',
-  },
   titan_board: {
     id: 'titan_board',
+    style: 'dunk',
     name: '霸王補扣籃板',
     enName: 'TITAN PUTBACK',
     color: '#f97316',
@@ -81,7 +92,224 @@ export const SKILL_META: Record<SkillId, SkillMeta> = {
     shortDesc: '制霸禁區抓下高空籃板，進攻板直接空中補扣炸框！',
     triggerHint: '球彈框而出爭搶籃板時發動',
   },
+  poster_slam: {
+    id: 'poster_slam',
+    style: 'dunk',
+    name: '隔人毀滅騎扣',
+    enName: 'POSTERIZER SLAM',
+    color: '#ef4444',
+    accent: '#fecaca',
+    shortDesc: '正面撞開防守者強行隔扣，抗封蓋並震飛周遭對手！',
+    triggerHint: '禁區遭遇貼身防守強起暴扣時發動',
+  },
+  windmill_flight: {
+    id: 'windmill_flight',
+    style: 'dunk',
+    name: '大風車飛天扣',
+    enName: 'SKY WINDMILL',
+    color: '#fb923c',
+    accent: '#fef08a',
+    shortDesc: '遠距起跳滑翔大風車暴扣，扣進瞬間引爆大量全隊氣勢！',
+    triggerHint: '快攻或中距離衝框起飛時發動',
+  },
+
+  // 🎯 遠射系 (4)
+  stepback_three: {
+    id: 'stepback_three',
+    style: 'shoot',
+    name: '後撤霓虹三分',
+    enName: 'STEP-BACK SPLASH',
+    color: '#a855f7',
+    accent: '#f0abfc',
+    shortDesc: '絲滑後撤步拉出超高彩虹弧線三分，空心刷網（+3 分）！',
+    triggerHint: '三分線外拉開空檔起跳投射時發動',
+  },
+  fadeaway_crown: {
+    id: 'fadeaway_crown',
+    style: 'shoot',
+    name: '帝王後仰跳投',
+    enName: 'CROWN FADEAWAY',
+    color: '#facc15',
+    accent: '#fef9c3',
+    shortDesc: '無解高難度背轉身後仰跳投，極難封蓋的華麗美技！',
+    triggerHint: '中距離面對嚴防出手時發動',
+  },
+  logo_cannon: {
+    id: 'logo_cannon',
+    style: 'shoot',
+    name: '超遠標誌神砲',
+    enName: 'LOGO CANNON',
+    color: '#d946ef',
+    accent: '#f5d0fe',
+    shortDesc: '過半場隨拔隨射的超遠神砲三分，專破縮禁區護框手！',
+    triggerHint: '外線深遠距離接球或運球拔起時發動',
+  },
+  catch_splash: {
+    id: 'catch_splash',
+    style: 'shoot',
+    name: '接球瞬射冷箭',
+    enName: 'CATCH & SPLASH',
+    color: '#c084fc',
+    accent: '#e9d5ff',
+    shortDesc: '接到隊友傳球零秒起跳三分，搭配搭檔助攻命中率暴漲！',
+    triggerHint: '外線接獲隊友妙傳時立即出手發動',
+  },
+
+  // 🛡️ 封鎖系 (4)
+  chasedown_block: {
+    id: 'chasedown_block',
+    style: 'defense',
+    name: '釘板追魂火鍋',
+    enName: 'CHASEDOWN REJECT',
+    color: '#10b981',
+    accent: '#a7f3d0',
+    shortDesc: '騰空躍起半空扇飛對手投籃或灌籃，瞬間點燃全隊氣勢！',
+    triggerHint: '對手切入禁區或出手時追防封蓋',
+  },
+  rip_steal: {
+    id: 'rip_steal',
+    style: 'defense',
+    name: '死亡纏繞抄截',
+    enName: 'VIPER RIP STEAL',
+    color: '#14b8a6',
+    accent: '#99f6e4',
+    shortDesc: '鬼魅快手識破運球直接斷球快攻，專剋技巧系持球手！',
+    triggerHint: '貼防外圍運球與變向過人時發動',
+  },
+  rim_fortress: {
+    id: 'rim_fortress',
+    style: 'defense',
+    name: '禁飛區鐵壁',
+    enName: 'RIM FORTRESS',
+    color: '#059669',
+    accent: '#6ee7b7',
+    shortDesc: '坐鎮籃下張開威懾結界，大幅壓低對手近框命中並賞大帽！',
+    triggerHint: '鎮守油漆區干擾對手衝框時發動',
+  },
+  perimeter_lock: {
+    id: 'perimeter_lock',
+    style: 'defense',
+    name: '外線鎖喉盯防',
+    enName: 'PERIMETER CLAMP',
+    color: '#34d399',
+    accent: '#d1fae5',
+    shortDesc: '緊貼持球手切斷傳球與突破線路，逼迫對手打鐵或失誤！',
+    triggerHint: '一對一外圍封鎖持球手時發動',
+  },
+
+  // ⚡ 技巧系 (4)
+  ankle_breaker: {
+    id: 'ankle_breaker',
+    style: 'trick',
+    name: '腳踝終結者',
+    enName: 'ANKLE BREAKER',
+    color: '#22d3ee',
+    accent: '#a5f3fc',
+    shortDesc: '極速雙重變向交叉運球，把對位防守者直接晃倒在地！',
+    triggerHint: '外圍一對一持球單打時發動',
+  },
+  nolook_dime: {
+    id: 'nolook_dime',
+    style: 'trick',
+    name: '不看人魔術傳',
+    enName: 'NO-LOOK DIME',
+    color: '#38bdf8',
+    accent: '#e0f2fe',
+    shortDesc: '電光背後秒傳撕開防線，接球者下一次出手命中率暴漲！',
+    triggerHint: '組織進攻發現空檔隊友時發動',
+  },
+  sky_alley_oop: {
+    id: 'sky_alley_oop',
+    style: 'trick',
+    name: '天際空中接力',
+    enName: 'SKY ALLEY-OOP',
+    color: '#f59e0b',
+    accent: '#fef08a',
+    shortDesc: '高拋妙傳直掛籃框上空，隊友凌空接球雙手爆扣！',
+    triggerHint: '隊友切向禁區時高拋發動',
+  },
+  euro_phantom: {
+    id: 'euro_phantom',
+    style: 'trick',
+    name: '幽靈歐洲步',
+    enName: 'PHANTOM EUROSTEP',
+    color: '#06b6d4',
+    accent: '#cffafe',
+    shortDesc: '蛇行錯拍步伐戲耍高大扣將，絲滑晃開禁區輕鬆取分！',
+    triggerHint: '持球高速切入遭遇協防時發動',
+  },
 };
+
+export const ALL_SKILL_IDS = Object.keys(SKILL_META) as SkillId[];
+
+export function getEquippedSkills(p: Pick<PlayerData, 'skill' | 'skills'>): SkillId[] {
+  if (p.skills && p.skills.length > 0) return p.skills.slice(0, 3);
+  return [p.skill];
+}
+
+// Each player has a distinct learnable skill pool tailored to their archetype, role, and personal talent!
+const ARCHETYPE_POOLS: Record<Archetype, SkillId[]> = {
+  slasher: ['ankle_breaker', 'euro_phantom', 'windmill_flight', 'rip_steal', 'stepback_three', 'nolook_dime'],
+  sharpshooter: ['stepback_three', 'logo_cannon', 'catch_splash', 'fadeaway_crown', 'perimeter_lock', 'nolook_dime'],
+  playmaker: ['nolook_dime', 'sky_alley_oop', 'ankle_breaker', 'catch_splash', 'rip_steal', 'euro_phantom'],
+  highflyer: ['meteor_dunk', 'windmill_flight', 'poster_slam', 'sky_alley_oop', 'chasedown_block', 'euro_phantom'],
+  rim_protector: ['chasedown_block', 'rim_fortress', 'titan_board', 'poster_slam', 'perimeter_lock', 'nolook_dime'],
+  iso_king: ['fadeaway_crown', 'ankle_breaker', 'poster_slam', 'stepback_three', 'euro_phantom', 'rip_steal'],
+};
+
+const ROLE_BONUS_SKILL: Record<PlayerRole, SkillId> = {
+  PG: 'rip_steal',
+  WING: 'catch_splash',
+  BIG: 'titan_board',
+};
+
+export function getPlayerSkillPool(p: PlayerData): SkillId[] {
+  const raw = p.learnableSkills?.length
+    ? p.learnableSkills
+    : [p.skill, ...ARCHETYPE_POOLS[p.archetype], ROLE_BONUS_SKILL[p.role]];
+  return [...new Set(raw)];
+}
+
+export interface MatchupAdvantage {
+  score: number; // positive = my player counters opponent, negative = opponent counters me
+  myBeats: SkillStyle[];
+  oppBeats: SkillStyle[];
+}
+
+export function evaluateMatchupAdvantage(
+  myPlayer: Pick<PlayerData, 'skill' | 'skills'>,
+  oppPlayer: Pick<PlayerData, 'skill' | 'skills'>,
+): MatchupAdvantage {
+  const myStyles = [...new Set(getEquippedSkills(myPlayer).map((id) => SKILL_META[id].style))];
+  const oppStyles = [...new Set(getEquippedSkills(oppPlayer).map((id) => SKILL_META[id].style))];
+  const myBeats: SkillStyle[] = [];
+  const oppBeats: SkillStyle[] = [];
+
+  for (const ms of myStyles) {
+    if (oppStyles.some((os) => doesStyleBeat(ms, os))) myBeats.push(ms);
+  }
+  for (const os of oppStyles) {
+    if (myStyles.some((ms) => doesStyleBeat(os, ms))) oppBeats.push(os);
+  }
+
+  return {
+    score: myBeats.length - oppBeats.length,
+    myBeats,
+    oppBeats,
+  };
+}
+
+export function checkStyleAgainstDefender(
+  attackStyle: SkillStyle,
+  defenderSkills: SkillId[],
+): 'counter' | 'countered' | 'neutral' {
+  const defStyles = defenderSkills.map((id) => SKILL_META[id].style);
+  const beats = defStyles.some((ds) => doesStyleBeat(attackStyle, ds));
+  const beaten = defStyles.some((ds) => doesStyleBeat(ds, attackStyle));
+  if (beats && !beaten) return 'counter';
+  if (beaten && !beats) return 'countered';
+  return 'neutral';
+}
 
 export const ARCHETYPE_LABEL: Record<Archetype, { name: string; color: string }> = {
   slasher: { name: '突破撕裂者', color: '#22d3ee' },
@@ -96,78 +324,13 @@ export const ROLE_SLOTS: Array<{
   index: number;
   role: PlayerRole;
   label: string;
-  boardX: number; // % for Locker Room half-court visual
+  boardX: number;
   boardY: number;
 }> = [
-  { index: 0, role: 'PG', label: '1 號位・控球後衛', boardX: 50, boardY: 77 },
-  { index: 1, role: 'WING', label: '2 號位・側翼鋒線', boardX: 20, boardY: 54 },
-  { index: 2, role: 'BIG', label: '3 號位・禁區巨塔', boardX: 78, boardY: 44 },
+  { index: 0, role: 'PG', label: '1 號位・控衛對位', boardX: 50, boardY: 77 },
+  { index: 1, role: 'WING', label: '2 號位・側翼對位', boardX: 20, boardY: 54 },
+  { index: 2, role: 'BIG', label: '3 號位・禁區對位', boardX: 78, boardY: 44 },
 ];
-
-export const TACTIC_META: Record<
-  TacticStyle,
-  {
-    name: string;
-    enName: string;
-    hotkey: '1' | '2' | '3' | '4';
-    color: string;
-    desc: string;
-    threeBias: number;
-    dunkBias: number;
-    isoBias: number;
-    defAggression: number;
-    hypeGainMult: number;
-  }
-> = {
-  pick_roll: {
-    name: '擋拆順下',
-    enName: 'PICK & ROLL',
-    hotkey: '1',
-    color: '#f59e0b',
-    desc: '內線上前設下實體掩護牆，隨後順下接空中接力炸框！',
-    threeBias: 0.95,
-    dunkBias: 1.4,
-    isoBias: 0.9,
-    defAggression: 1.0,
-    hypeGainMult: 1.15,
-  },
-  iso_hero: {
-    name: '拉開單打',
-    enName: 'ISO HERO',
-    hotkey: '2',
-    color: '#22d3ee',
-    desc: '隊友拉開清空禁區，王牌 1v1 瘋狂發動腳踝終結與後仰跳投！',
-    threeBias: 1.0,
-    dunkBias: 1.25,
-    isoBias: 1.65,
-    defAggression: 0.95,
-    hypeGainMult: 1.25,
-  },
-  splash_three: {
-    name: '三分雨狂潮',
-    enName: 'SPLASH 3S',
-    hotkey: '3',
-    color: '#a855f7',
-    desc: '全員外擴高速導球找三分空檔，每記遠射直衝 +3 分逆轉！',
-    threeBias: 1.7,
-    dunkBias: 0.72,
-    isoBias: 0.85,
-    defAggression: 0.92,
-    hypeGainMult: 1.2,
-  },
-  lockdown_d: {
-    name: '鐵血火鍋陣',
-    enName: 'LOCKDOWN D',
-    hotkey: '4',
-    color: '#10b981',
-    desc: '瘋狂貼身抄截＋內線協防賞火鍋，防守成功氣勢暴漲 +45%！',
-    threeBias: 0.9,
-    dunkBias: 1.1,
-    isoBias: 0.95,
-    defAggression: 1.55,
-    hypeGainMult: 1.45,
-  },
-};
 
 const GOLDEN_PAIRS: Array<[Archetype, Archetype, string]> = [
   ['playmaker', 'highflyer', '空接炸框連線'],

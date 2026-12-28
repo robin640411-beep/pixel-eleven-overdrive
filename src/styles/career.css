@@ -140,6 +140,60 @@
 .cv-mini-baller small{font-size:10.5px;color:var(--gold)}
 .cv-scout-note{font-size:13px;background:#142838;border-left:3px solid #38bdf8;color:#cceeff;padding:8px 11px}
 
+/* 4-Way Skill Counter Legend & Interactive 3v3 Lane Matchup */
+.cv-counter-rule{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 11px;background:#0d1329;border:1px solid #343d63;font-size:12px;color:#cbd5f5}
+.cv-counter-rule b{color:var(--gold);font-size:12px}
+.cv-skill-badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.cv-style-chip{display:inline-flex;align-items:center;gap:2px;font-size:10.5px;font-weight:800;padding:1px 6px;background:#0e152c;border:1px solid #45507a;white-space:nowrap}
+.cv-lane-grid{display:flex;flex-direction:column;gap:7px}
+.cv-lane-row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:7px;background:#0c1226;border:1px solid #2f3758}
+.cv-lane-row.win{border-left:3px solid var(--mint)}
+.cv-lane-row.lose{border-left:3px solid #f43f5e}
+.cv-lane-card{display:flex;align-items:center;gap:8px;padding:5px 7px;background:#151c38;border:2px solid #2f385c;text-align:left;min-width:0}
+.cv-lane-card.mine{cursor:pointer}
+.cv-lane-card.mine.selected{border-color:var(--gold);background:#332631;box-shadow:0 0 12px #ffb74944}
+.cv-lane-card.away{justify-content:flex-end;background:#121830;border-color:#2a3150}
+.cv-lane-info{display:flex;flex-direction:column;min-width:0;gap:2px}
+.cv-lane-info.away{align-items:flex-end;text-align:right}
+.cv-lane-top{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.cv-lane-top.away{justify-content:flex-end}
+.cv-lane-top b{font-size:13.5px}
+.cv-lane-num{font-size:10px;font-weight:900;padding:1px 5px;background:#2a335a;color:var(--gold)}
+.cv-lane-verdict{font-size:11px;font-weight:900;padding:4px 7px;white-space:nowrap;text-align:center}
+.cv-lane-verdict.win{background:#10342f;color:#64efc4;border:1px solid #10b981}
+.cv-lane-verdict.lose{background:#3a1724;color:#fda4af;border:1px solid #f43f5e}
+.cv-lane-verdict.even{background:#1c2340;color:#cbd5e1;border:1px solid #444d75}
+.cv-prep-bench{display:flex;flex-direction:column;gap:6px;padding:9px 10px;background:#0e152b;border:1px dashed #3d466d}
+.cv-prep-bench-row{display:flex;flex-wrap:wrap;gap:7px}
+.cv-prep-bench-chip{display:flex;align-items:center;gap:7px;padding:6px 9px;background:#192140;border:2px solid #3c456b;text-align:left}
+.cv-prep-bench-chip.selected{border-color:var(--gold);background:#342631}
+.cv-prep-bench-chip b{font-size:12.5px;display:block}
+
+/* 3-Slot Active Skill Rack & Learned Library */
+.cv-skill-section{display:flex;flex-direction:column;gap:8px}
+.cv-skill-section h4{margin:0}
+.cv-skill-slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.cv-slot-card{display:flex;flex-direction:column;gap:3px;padding:9px;background:#101730;border:2px solid #374066;min-height:76px}
+.cv-slot-card.locked{opacity:.55;border-style:dashed;justify-content:center;align-items:center;text-align:center}
+.cv-slot-card.empty{border-style:dashed;border-color:var(--mint);justify-content:center;align-items:center;text-align:center}
+.cv-slot-card b{font-size:13px}
+.cv-slot-beat{font-size:10.5px;font-weight:900;color:#cbd5f5;background:#1d2546;padding:1px 5px}
+.cv-skill-lib{display:flex;flex-direction:column;gap:6px}
+.cv-skill-btn{display:flex;flex-direction:column;gap:3px;padding:9px 11px;background:#161d38;border:1px solid #3d456b;text-align:left;width:100%}
+.cv-skill-btn.active{background:#123038;border-width:2px}
+.cv button.cv-skill-btn.active:disabled{opacity:1;cursor:default}
+.cv-skill-btn b{font-size:13.5px}
+.cv-style-tag{font-size:11px;font-weight:900}
+.cv-pool-preview{padding:8px 10px;background:#0d1328;border:1px solid #2a3254;display:flex;flex-direction:column;gap:6px}
+.cv-pool-tags{display:flex;flex-wrap:wrap;gap:5px}
+.cv-pool-tag{font-size:11px;font-weight:700;padding:2px 7px;background:#18203c;border:1px solid #343d63;color:#9ea8c9}
+.cv-pool-tag.learned{border-color:var(--mint);color:var(--mint);background:#102b32}
+.cv-recruit-hint{font-size:12px;background:#16253b;border:1px solid #35547a;color:#bae6fd;padding:7px 10px;margin-top:10px}
+.cv-empty-bench{font-size:13px;background:#0f162c;border:1px dashed #3f486f;color:#b8c2e0;padding:11px 12px;line-height:1.55}
+.cv-rc-skills{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.cv-subtabs-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cv-skill-offers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+
 .cv-tactic-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
 .cv-tactic-card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:9px 10px;background:#1c223e;border:1px solid #41496b;text-align:left}
 .cv-tactic-card b{font-size:13.5px}
@@ -162,6 +216,7 @@
 .cv-rest-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
 
 .cv-subtabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cv-subtabs.cv-subtabs-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .cv-subtabs button{padding:9px 10px;background:#19203b;border:1px solid #40486c;font-size:13.5px}
 .cv-subtabs button.active{background:#12343a;border-color:var(--mint);color:var(--mint)}
 .cv-stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -268,7 +323,7 @@
   .cv nav {order:3;width:100%;justify-content:space-between}
   .cv nav button{flex:1;min-width:0;min-height:44px}
   .cv-split {grid-template-columns:minmax(0,1fr)}
-  .cv-move-offers{grid-template-columns:1fr}
+  .cv-move-offers,.cv-skill-offers{grid-template-columns:1fr}
   .cv-tactic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .cv-three{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -276,7 +331,12 @@
 @media(max-width:800px){
   .cv-mobile-top-btn{display:inline-flex!important}
   .cv-profile{scroll-margin-top:12px}
-  .cv-matchup{grid-template-columns:1fr;gap:8px}
+  .cv-matchup,.cv-lane-row{grid-template-columns:1fr;gap:6px}
+  .cv-lane-card.away{justify-content:flex-start}
+  .cv-lane-info.away{align-items:flex-start;text-align:left}
+  .cv-lane-top.away{justify-content:flex-start}
+  .cv-lane-verdict{width:100%}
+  .cv-skill-slots{grid-template-columns:1fr}
   .cv-matchup-vs{text-align:center;font-size:14px}
   .cv-two,.cv-gear-grid,.cv-rest-grid,.cv-two-info{grid-template-columns:1fr}
   .cv-goal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -289,6 +349,7 @@
   .cv-district li{font-size:11px;gap:2px}
   .cv-district .cv-step-badge{display:none}
   .cv :where(.cv-panel,.cv-route){padding:13px}
+  .cv-subtabs-3{grid-template-columns:1fr}
   .cv-picker-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .cv-pick-card{padding:7px}
   .cv-pick-card canvas{width:34px!important;height:34px!important}

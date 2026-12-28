@@ -515,6 +515,30 @@ export class VfxSystem {
     this.spawnCallout(centerX, HOOP_Y - 30, '🔥 ZONE OVERDRIVE!!', '#facc15');
   }
 
+  spawnSkillCounter(x: number, y: number, label: string, color: string): void {
+    for (let i = 0; i < 20; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 55 + Math.random() * 145;
+      this.particles.push({
+        x,
+        y,
+        z: 36,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        vz: 45 + Math.random() * 95,
+        gravity: 260,
+        size: 3 + (i % 2),
+        color: i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#fde047' : color,
+        alpha: 1,
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.7,
+        glow: true,
+      });
+    }
+    this.rings.push({ x, y: y - 30, radius: 8, maxRadius: 78, color, alpha: 1, lineWidth: 4 });
+    this.spawnCallout(x, y - 52, label, color);
+  }
+
   spawnCallout(x: number, y: number, text: string, color: string): void {
     this.callouts.push({ x, y, text, color, life: 1.15, maxLife: 1.15 });
   }

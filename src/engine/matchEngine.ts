@@ -1,8 +1,12 @@
-import { computeChemistryLinks, SKILL_META, TACTIC_META } from '../game/data/formations';
+import {
+  computeChemistryLinks,
+  getEquippedSkills,
+  SKILL_META,
+  STYLE_META,
+} from '../game/data/formations';
 import type {
-  BallState,
   AssistCombo,
-  PlayerLine,
+  BallState,
   CommentaryLine,
   CourtPlayerState,
   CourtTheme,
@@ -12,14 +16,15 @@ import type {
   MatchResult,
   MatchStats,
   PlayerData,
+  PlayerLine,
   RelicId,
   ScoreBannerState,
   SkillId,
-  TacticStyle,
+  SkillStyle,
   TeamKit,
   TeamSide,
 } from '../game/types';
-import { getEffectiveStat, isPlayerOnFire, stepBasketballAI } from './ai';
+import { getEffectiveStat, hasSkill, isPlayerOnFire, stepBasketballAI, type CounterOutcome } from './ai';
 import {
   COURT_H,
   COURT_W,
@@ -153,6 +158,16 @@ export type EngineVisualEvent =
       accentColor?: string;
     }
   | { type: 'steal'; x: number; y: number }
+  | {
+      type: 'skill_counter';
+      x: number;
+      y: number;
+      winnerTeam: TeamSide;
+      winnerStyle: SkillStyle;
+      loserStyle: SkillStyle;
+      label: string;
+      color: string;
+    }
   | { type: 'buzzer'; kind: 'start' | 'shot_clock' | 'overtime' | 'final' }
   | { type: 'overdrive'; team: TeamSide }
   | { type: 'clutch_trigger'; mode: 'offense' | 'defense' }
@@ -172,8 +187,6 @@ export interface MatchConfig {
   awayName: string;
   homeKit: TeamKit;
   awayKit: TeamKit;
-  homeTactic: TacticStyle;
-  awayTactic: TacticStyle;
   homeStarters: PlayerData[];
   homeBench: PlayerData[];
   awayStarters: PlayerData[];
@@ -200,9 +213,6 @@ export class MatchEngine {
   awayOverdriveTimer = 0;
 
   offenseTeam: TeamSide = 'home';
-
-  homeTactic: TacticStyle;
-  awayTactic: TacticStyle;
   speedMultiplier: 1 | 1.5 | 2 = 1;
 
   ball: BallState;
@@ -219,6 +229,7 @@ export class MatchEngine {
   cutIn: CutInState | null = null;
   scoreBanner: ScoreBannerState | null = null;
   private cutInCooldown = 0;
+  private lastPassWasNoLook: Record<TeamSide, boolean> = { home: false, away: false };
 
   private nextInboundTeam: TeamSide = 'away';
   phaseTimer = 0.75;
@@ -241,6 +252,8 @@ export class MatchEngine {
     awayBlocks: 0,
     homeSkillsUsed: 0,
     awaySkillsUsed: 0,
+    homeCounters: 0,
+    awayCounters: 0,
     clutchSuccesses: 0,
   };
   highlights: Array<{ text: string; team: TeamSide }> = [];
@@ -255,8 +268,6 @@ export class MatchEngine {
   constructor(config: MatchConfig) {
     this.config = config;
     this.homeRelics = new Set(config.homeRelics);
-    this.homeTactic = config.homeTactic;
-    this.awayTactic = config.awayTactic;
     this.homeBench = [...config.homeBench];
 
     if (this.homeRelics.has('zone_capacitor')) this.homeHype = 40;
@@ -265,7 +276,7 @@ export class MatchEngine {
     this.spawnPlayers();
     this.setupTipoffPositions(this.tipoff);
     this.addCommentary(
-      `歡迎來到${config.courtName}！全場 3v3 搶 ${TARGET_SCORE} 分大戰開跳！`,
+      `歡迎來到${config.courtName}！全場 3v3 特技互剋搶 ${TARGET_SCORE} 分大戰開跳！`,
       'hype',
     );
   }
@@ -304,8 +315,7 @@ export class MatchEngine {
 
   private spawnPlayers(): void {
     const ownIds = new Set([...this.config.homeStarters, ...this.homeBench].map((p) => p.id));
-    // A tour opponent can field the same character. The ball tracks a unique court ID.
-    const away = this.config.awayStarters.map((p) => ownIds.has(p.id) ? { ...p, id: 'away:' + p.id } : p);
+    const away = this.config.awayStarters.map((p) => (ownIds.has(p.id) ? { ...p, id: 'away:' + p.id } : p));
     this.players = [
       ...this.config.homeStarters.map((data, idx) => this.createCourtPlayer(data, 'home', idx)),
       ...away.map((data, idx) => this.createCourtPlayer(data, 'away', idx)),
@@ -342,6 +352,7 @@ export class MatchEngine {
 
   private resetAssist(): void {
     this.lastPasserIdByTeam.home = this.lastPasserIdByTeam.away = null;
+    this.lastPassWasNoLook.home = this.lastPassWasNoLook.away = false;
     for (const p of this.players) p.bondLevel = 0;
   }
 
@@ -354,6 +365,7 @@ export class MatchEngine {
       data,
       team,
       slotIndex,
+      equippedSkills: getEquippedSkills(data),
       x: COURT_W / 2,
       y: HOOP_Y,
       z: 0,
@@ -473,7 +485,6 @@ export class MatchEngine {
         p.y = p.slotIndex === 0 ? HOOP_Y : p.slotIndex === 1 ? 82 : COURT_H - 82;
         p.facingX = dir;
       } else {
-        // Defense sets up retreating toward their own basket!
         p.x = p.slotIndex === 0 ? COURT_W / 2 : p.slotIndex === 1 ? oppX - dir * 240 : oppX - dir * 135;
         p.y = p.slotIndex === 0 ? HOOP_Y : p.slotIndex === 1 ? 115 : COURT_H - 115;
         p.facingX = -dir;
@@ -493,12 +504,6 @@ export class MatchEngine {
 
   setSpeed(speed: 1 | 1.5 | 2): void {
     this.speedMultiplier = speed;
-  }
-
-  setTactic(tactic: TacticStyle): void {
-    if (this.homeTactic === tactic) return;
-    this.homeTactic = tactic;
-    this.addCommentary(`📋 戰術暫停變陣！切換為【${TACTIC_META[tactic].name}】！`, 'hype');
   }
 
   get anyZone(): boolean {
@@ -528,7 +533,7 @@ export class MatchEngine {
     this.events.push({ type: 'overdrive', team });
     this.events.push({ type: 'camera_shake', trauma: 0.72 });
     const name = home ? this.config.homeName : this.config.awayName;
-    this.addCommentary(`🔥 ${name} 全隊覺醒！進入 ZONE，體力全滿、技能冷卻歸零！`, 'fire');
+    this.addCommentary(`🔥 ${name} 全隊覺醒！進入 ZONE，體力全滿、特技冷卻歸零！`, 'fire');
   }
 
   private rotateAtDeadBall(): void {
@@ -549,6 +554,37 @@ export class MatchEngine {
     this.subsUsed++;
     this.triggerCutIn(benchPlayer, 'home', '超級第六人登場', 'MICROWAVE SUB', '#facc15', '#fef08a', true);
     this.addCommentary(`🔄 預定輪替！${benchPlayer.name} 替換 ${outgoing.data.name} 登場！`, 'hype');
+  }
+
+  private triggerSkillCounter(
+    winner: CourtPlayerState,
+    loser: CourtPlayerState | null,
+    winnerStyle: SkillStyle,
+  ): void {
+    const meta = STYLE_META[winnerStyle];
+    const loserStyle = meta.beats;
+    const loserMeta = STYLE_META[loserStyle];
+    if (winner.team === 'home') this.stats.homeCounters++;
+    else this.stats.awayCounters++;
+
+    const bonusHype = winner.data.counterBonus ? 14 : 8;
+    this.addHype(winner.team, bonusHype);
+
+    const label = `${meta.icon} ${meta.short}剋${loserMeta.short}!!`;
+    this.events.push({
+      type: 'skill_counter',
+      x: winner.x,
+      y: winner.y,
+      winnerTeam: winner.team,
+      winnerStyle,
+      loserStyle,
+      label,
+      color: meta.color,
+    });
+    this.addCommentary(
+      `⚡ 特技互剋！${winner.data.name}【${meta.name}】壓制 ${loser ? `${loser.data.name}【${loserMeta.name}】` : `對手【${loserMeta.name}】`}！`,
+      'hype',
+    );
   }
 
   // ============================================================
@@ -667,18 +703,16 @@ export class MatchEngine {
         clockSec: this.clockSec,
         homeScore: this.homeScore,
         awayScore: this.awayScore,
-        homeTactic: this.homeTactic,
-        awayTactic: this.awayTactic,
         homeRelics: this.homeRelics,
         homeOverdrive: this.inZone('home'),
         awayOverdrive: this.inZone('away'),
-        onShoot: (s, is3, skill, fade) => this.executeShoot(s, is3, skill, fade),
-        onStartDunk: (d, skill) => this.executeStartDunk(d, skill),
+        onShoot: (s, is3, skill, fade, def, counter) => this.executeShoot(s, is3, skill, fade, def, counter),
+        onStartDunk: (d, skill, def, counter) => this.executeStartDunk(d, skill, def, counter),
         onCompleteDunk: (d) => this.executeCompleteDunk(d),
         onPass: (p, r, skill, oop, gold) => this.executePass(p, r, skill, oop, gold),
-        onAnkleBreaker: (d, v) => this.executeAnkleBreaker(d, v),
-        onSteal: (s, v) => this.executeSteal(s, v),
-        onBlock: (b, s, skill) => this.executeBlock(b, s, skill),
+        onAnkleBreaker: (d, v, skill, counter) => this.executeAnkleBreaker(d, v, skill, counter),
+        onSteal: (s, v, skill, counter) => this.executeSteal(s, v, skill, counter),
+        onBlock: (b, s, skill, counter) => this.executeBlock(b, s, skill, counter),
         onRebound: (r, putback) => this.executeRebound(r, putback),
         onReceivePass: (r, oop) => this.executeReceivePass(r, oop),
       },
@@ -686,7 +720,6 @@ export class MatchEngine {
       this.simTime,
     );
 
-    // A dunk can end the possession inside stepBasketballAI.
     if (this.phase !== 'playing') return;
 
     const phys = stepBasketballPhysics(
@@ -749,7 +782,7 @@ export class MatchEngine {
   }
 
   // ============================================================
-  // Action Executions
+  // Action Executions (With Live 4-Way Skill Counter!)
   // ============================================================
 
   private executeShoot(
@@ -757,16 +790,20 @@ export class MatchEngine {
     isThree: boolean,
     skill: SkillId | null,
     isFadeaway: boolean,
+    defender: CourtPlayerState | null,
+    counterOutcome: CounterOutcome,
   ): void {
     const targetHoopX = getTargetHoopX(shooter.team);
     const shtStat = getEffectiveStat(shooter, 'sht', ctxLike(this));
-    const nearestDef = Math.min(
-      ...this.players
-        .filter((d) => d.team !== shooter.team && d.action !== 'ankle_broken')
-        .map((d) => Math.hypot(d.x - shooter.x, d.y - shooter.y)),
-      160,
-    );
-    const contestPenalty = nearestDef < 32 ? (isFadeaway ? 0.08 : 0.22) : nearestDef < 52 ? 0.08 : 0;
+    const nearestDefDist = defender ? Math.hypot(defender.x - shooter.x, defender.y - shooter.y) : 160;
+    const hasClamp = defender != null && hasSkill(defender, 'perimeter_lock');
+    const hasFortress = defender != null && !isThree && hasSkill(defender, 'rim_fortress');
+
+    let contestPenalty =
+      nearestDefDist < 34 ? (isFadeaway ? 0.08 : 0.22) : nearestDefDist < 54 ? 0.08 : 0;
+    if (hasClamp && nearestDefDist < 54) contestPenalty += 0.1;
+    if (hasFortress && nearestDefDist < 60) contestPenalty += 0.12;
+
     const isOnFire = isPlayerOnFire(shooter, this.homeRelics);
     const hasSplashRelic = shooter.team === 'home' && isThree && this.homeRelics.has('splash_brothers');
     const hasBuzzerRelic = shooter.team === 'home' && this.shotClock <= 4 && this.homeRelics.has('buzzer_aura');
@@ -775,21 +812,37 @@ export class MatchEngine {
       this.homeRelics.has('triangle_gold') &&
       this.lastPasserIdByTeam.home !== null &&
       shooter.chemistryPartners.includes(this.lastPasserIdByTeam.home);
+    const catchSplashBonus =
+      hasSkill(shooter, 'catch_splash') && this.lastPasserIdByTeam[shooter.team] !== null ? 0.15 : 0;
+    const noLookBonus = this.lastPassWasNoLook[shooter.team] ? 0.14 : 0;
+
+    // 4-Way Skill Counter: 🎯 Shoot beats 🛡️ Defense (+18% & halves contest), weak vs 🔥 Dunk (-12%)!
+    let counterMod = 0;
+    if (counterOutcome === 'counter') {
+      counterMod = 0.18;
+      contestPenalty *= 0.45;
+      this.triggerSkillCounter(shooter, defender, 'shoot');
+    } else if (counterOutcome === 'countered' && defender && nearestDefDist < 72) {
+      counterMod = -0.12;
+      this.triggerSkillCounter(defender, shooter, 'dunk');
+    }
 
     const baseProb = (isThree ? 0.38 : 0.55) + (shtStat - 74) * 0.0065;
     const bonus =
-      (skill ? 0.2 : 0) +
+      (skill ? 0.19 : 0) +
       (isOnFire ? 0.16 : 0) +
       (hasSplashRelic ? 0.14 : 0) +
       (hasBuzzerRelic ? 0.22 : 0) +
       (hasTriRelic ? 0.14 : 0) +
-      shooter.bondLevel * 0.04;
+      catchSplashBonus +
+      noLookBonus +
+      shooter.bondLevel * 0.04 +
+      counterMod;
 
-    const willMake = Math.random() < Math.max(0.16, Math.min(0.92, baseProb + bonus - contestPenalty));
+    const willMake = Math.random() < Math.max(0.14, Math.min(0.94, baseProb + bonus - contestPenalty));
     const isBuzzer = this.clockSec <= 3.5 || this.shotClock <= 1.8 || this.isOvertime;
     const effectiveSkill = skill ?? (hasBuzzerRelic ? 'stepback_three' : null);
 
-    // Pick one of the 30 outrageous physical three-point shots whenever shooting behind the arc!
     const threeMove: ThreeMoveDef | null = !isThree
       ? null
       : shooter.data.signature?.kind === 'three'
@@ -899,8 +952,8 @@ export class MatchEngine {
       );
       this.addCommentary(
         threeMove
-          ? `🎯 ${threeMove.code}【${threeMove.name}】！${shooter.data.name} "${shooter.data.nickname}" 魔球三分出手！`
-          : `🎯 ${shooter.data.name} "${shooter.data.nickname}" 祭出【${meta.name}】！超高彩虹弧線！`,
+          ? `🎯 ${threeMove.code}【${threeMove.name}】！${shooter.data.name}「${shooter.data.nickname}」魔球三分出手！`
+          : `🎯 ${shooter.data.name}「${shooter.data.nickname}」祭出【${meta.name}】！`,
         isOnFire ? 'fire' : 'hype',
       );
     } else if (threeMove) {
@@ -914,11 +967,17 @@ export class MatchEngine {
     }
   }
 
-  private executeStartDunk(dunker: CourtPlayerState, skill: SkillId | null): void {
+  private executeStartDunk(
+    dunker: CourtPlayerState,
+    skill: SkillId | null,
+    defender: CourtPlayerState | null,
+    counterOutcome: CounterOutcome,
+  ): void {
     const isFire = isPlayerOnFire(dunker, this.homeRelics) || this.inZone(dunker.team);
-    const dunkDef = dunker.data.signature?.kind === 'dunk'
-      ? getDunkById(dunker.data.signature.id)
-      : pickRandomDunk(isFire ? 'fire' : skill ? 'skill' : 'normal');
+    const dunkDef =
+      dunker.data.signature?.kind === 'dunk'
+        ? getDunkById(dunker.data.signature.id)
+        : pickRandomDunk(isFire ? 'fire' : skill ? 'skill' : 'normal');
     const targetHoopX = getTargetHoopX(dunker.team);
 
     dunker.action = 'dunk_flight';
@@ -933,6 +992,11 @@ export class MatchEngine {
 
     this.ball.activeSkill = skill;
     this.ball.isOnFireBall = isFire;
+
+    // 🔥 Dunk counters 🎯 Shoot!
+    if (counterOutcome === 'counter' && defender && Math.hypot(defender.x - dunker.x, defender.y - dunker.y) < 110) {
+      this.triggerSkillCounter(dunker, defender, 'dunk');
+    }
 
     if (skill) {
       if (dunker.team === 'home') this.stats.homeSkillsUsed++;
@@ -975,8 +1039,13 @@ export class MatchEngine {
       dunker.vz = 40;
     }
 
-    // Shockwave knocks nearby paint defenders flying!
+    if (skillUsed === 'windmill_flight') {
+      this.addHype(dunker.team, 10);
+    }
+
+    // Shockwave or poster_slam knocks nearby paint defenders flying!
     if (
+      skillUsed === 'poster_slam' ||
       dunkDef.impact === 'shockwave_crater' ||
       dunkDef.impact === 'blackhole_vortex' ||
       dunkDef.impact === 'sonic_boom'
@@ -1050,12 +1119,11 @@ export class MatchEngine {
   ): void {
     const targetHoopX = getTargetHoopX(passer.team);
     const dir = getAttackDir(passer.team);
-    const isFire =
-      isPlayerOnFire(passer, this.homeRelics) ||
-      this.inZone(passer.team);
-    const passMove = passer.data.signature?.kind === 'pass'
-      ? getPassById(passer.data.signature.id)
-      : pickRandomPass(isFire ? 'fire' : skill || isGoldenLink ? 'skill' : 'normal', isAlleyOop);
+    const isFire = isPlayerOnFire(passer, this.homeRelics) || this.inZone(passer.team);
+    const passMove =
+      passer.data.signature?.kind === 'pass'
+        ? getPassById(passer.data.signature.id)
+        : pickRandomPass(isFire ? 'fire' : skill || isGoldenLink ? 'skill' : 'normal', isAlleyOop);
     recordUnlockedPass(passMove.id);
 
     passer.activePassReleaseId = passMove.id;
@@ -1068,6 +1136,7 @@ export class MatchEngine {
     this.ball.lastTouchTeam = passer.team;
     this.ball.lastTouchPlayerId = passer.data.id;
     this.resetAssist();
+    this.lastPassWasNoLook[passer.team] = skill === 'nolook_dime' || hasSkill(passer, 'nolook_dime');
     this.ball.activeSkill = skill;
     this.ball.activeThreeId = null;
     this.ball.activePassId = passMove.id;
@@ -1077,9 +1146,7 @@ export class MatchEngine {
     const destX = isAlleyOop ? targetHoopX - dir * 56 : receiver.x + dir * 20;
     const destY = isAlleyOop ? HOOP_Y + (receiver.y < HOOP_Y ? -14 : 14) : receiver.y;
     const destZ = isAlleyOop ? RIM_Z + 12 : 28;
-    const flightDur = isAlleyOop
-      ? Math.max(0.42, passMove.flightDuration * 0.92)
-      : passMove.flightDuration;
+    const flightDur = isAlleyOop ? Math.max(0.42, passMove.flightDuration * 0.92) : passMove.flightDuration;
 
     this.ball.shotStartX = passer.x;
     this.ball.shotStartY = passer.y;
@@ -1153,7 +1220,6 @@ export class MatchEngine {
     this.ball.portalEntry = null;
     this.ball.portalExit = null;
 
-    // Only a completed pass can create an assist or a bond bonus.
     const passer = this.players.find((p) => p.team === receiver.team && p.data.id === this.ball.lastTouchPlayerId);
     if (passer && passer !== receiver) {
       this.lastPasserIdByTeam[receiver.team] = passer.data.id;
@@ -1166,9 +1232,10 @@ export class MatchEngine {
     this.ball.lastTouchPlayerId = receiver.data.id;
 
     if (wasAlleyOop) {
-      const oopDunk = receiver.data.signature?.kind === 'dunk'
-        ? getDunkById(receiver.data.signature.id)
-        : pickRandomDunk('fire');
+      const oopDunk =
+        receiver.data.signature?.kind === 'dunk'
+          ? getDunkById(receiver.data.signature.id)
+          : pickRandomDunk('fire');
       const targetHoopX = getTargetHoopX(receiver.team);
       receiver.dunkStartX = receiver.x;
       receiver.dunkStartY = receiver.y;
@@ -1184,14 +1251,17 @@ export class MatchEngine {
     this.ball.activeSkill = null;
   }
 
-  private executeAnkleBreaker(dribbler: CourtPlayerState, victim: CourtPlayerState): void {
-    const isFire =
-      isPlayerOnFire(dribbler, this.homeRelics) ||
-      this.inZone(dribbler.team);
-    const hasSkill = dribbler.data.skill === 'ankle_breaker';
-    const move = dribbler.data.signature?.kind === 'cross'
-      ? getCrossoverById(dribbler.data.signature.id)
-      : pickRandomCrossover(isFire ? 'fire' : hasSkill ? 'skill' : 'normal');
+  private executeAnkleBreaker(
+    dribbler: CourtPlayerState,
+    victim: CourtPlayerState,
+    skill: SkillId | null,
+    counterOutcome: CounterOutcome,
+  ): void {
+    const isFire = isPlayerOnFire(dribbler, this.homeRelics) || this.inZone(dribbler.team);
+    const move =
+      dribbler.data.signature?.kind === 'cross'
+        ? getCrossoverById(dribbler.data.signature.id)
+        : pickRandomCrossover(isFire ? 'fire' : skill ? 'skill' : 'normal');
     recordUnlockedCrossover(move.id);
 
     dribbler.action = 'crossover';
@@ -1205,11 +1275,17 @@ export class MatchEngine {
     dribbler.actionTimer = move.duration;
     dribbler.cooldown = move.duration + 0.14;
 
+    const stunDur = counterOutcome === 'counter' ? 1.65 : 1.3;
     victim.action = 'ankle_broken';
-    victim.actionTimer = 1.35;
+    victim.actionTimer = stunDur;
     victim.vx = -getAttackDir(dribbler.team) * 85;
     victim.vy = (victim.y >= dribbler.y ? 1 : -1) * 78;
-    victim.cooldown = 1.45;
+    victim.cooldown = stunDur + 0.1;
+
+    // ⚡ Trick counters 🔥 Dunk!
+    if (counterOutcome === 'counter') {
+      this.triggerSkillCounter(dribbler, victim, 'trick');
+    }
 
     this.addHype(dribbler.team, 14);
     if (dribbler.team === 'home') {
@@ -1247,7 +1323,12 @@ export class MatchEngine {
     );
   }
 
-  private executeSteal(stealer: CourtPlayerState, victim: CourtPlayerState): void {
+  private executeSteal(
+    stealer: CourtPlayerState,
+    victim: CourtPlayerState,
+    skill: SkillId | null,
+    counterOutcome: CounterOutcome,
+  ): void {
     this.resetAssist();
     stealer.steals += 1;
     victim.cooldown = 0.9;
@@ -1259,16 +1340,35 @@ export class MatchEngine {
     this.ball.lastTouchPlayerId = stealer.data.id;
     this.ball.activeSkill = null;
 
+    // 🛡️ Defense counters ⚡ Trick!
+    if (counterOutcome === 'counter') {
+      this.triggerSkillCounter(stealer, victim, 'defense');
+    }
+
     this.addHype(stealer.team, 14);
-    if (stealer.team === 'home') this.stats.homeSteals++;
+    if (stealer.team === 'home') {
+      this.stats.homeSteals++;
+      if (skill) this.stats.homeSkillsUsed++;
+    } else if (skill) {
+      this.stats.awaySkillsUsed++;
+    }
+
+    if (skill) {
+      const meta = SKILL_META[skill];
+      this.triggerCutIn(stealer.data, stealer.team, meta.name, meta.enName, meta.color, meta.accent);
+    }
 
     this.events.push({ type: 'steal', x: stealer.x, y: stealer.y });
     this.addCommentary(`💨 死亡抄截！${stealer.data.name} 斷球立刻全場一條龍反擊！`, 'defense');
   }
 
-  private executeBlock(blocker: CourtPlayerState, shooter: CourtPlayerState, isSkill: boolean): void {
+  private executeBlock(
+    blocker: CourtPlayerState,
+    shooter: CourtPlayerState,
+    skill: SkillId | null,
+    counterOutcome: CounterOutcome,
+  ): void {
     this.resetAssist();
-    // Jump shots are counted at release. A rejected dunk never reaches executeCompleteDunk.
     if (this.ball.flightMode === 'held') {
       if (shooter.team === 'home') this.stats.homeFgAtt++;
       else this.stats.awayFgAtt++;
@@ -1290,21 +1390,26 @@ export class MatchEngine {
     this.ball.vy = (Math.random() - 0.5) * 140;
     this.ball.vz = 145;
 
+    // 🛡️ Defense counters ⚡ Trick!
+    if (counterOutcome === 'counter') {
+      this.triggerSkillCounter(blocker, shooter, 'defense');
+    }
+
     this.addHype(blocker.team, blocker.team === 'home' && this.homeRelics.has('block_party') ? 22 : 14);
     if (blocker.team === 'home') {
       this.stats.homeBlocks++;
-      if (isSkill) this.stats.homeSkillsUsed++;
+      if (skill) this.stats.homeSkillsUsed++;
     } else {
       this.stats.awayBlocks++;
-      if (isSkill) this.stats.awaySkillsUsed++;
+      if (skill) this.stats.awaySkillsUsed++;
     }
 
     this.hitStopTimer = 0.1;
-    this.events.push({ type: 'block_swat', x: blocker.x, y: blocker.y, isSkill });
+    this.events.push({ type: 'block_swat', x: blocker.x, y: blocker.y, isSkill: skill !== null });
     this.events.push({ type: 'camera_shake', trauma: 0.72 });
 
-    if (isSkill) {
-      const meta = SKILL_META.chasedown_block;
+    if (skill) {
+      const meta = SKILL_META[skill];
       this.triggerCutIn(blocker.data, blocker.team, meta.name, meta.enName, meta.color, meta.accent);
     }
     this.addCommentary(`🖐️ 釘板大火鍋！！${blocker.data.name} 把 ${shooter.data.name} 扇飛！`, 'defense');
@@ -1328,7 +1433,7 @@ export class MatchEngine {
       this.addCommentary(`💪 ${rebounder.data.name} 抓下防守籃板，全隊發動快攻！`, 'defense');
     } else if (isPutback) {
       this.addCommentary(`🔥 ${rebounder.data.name} 進攻籃板直接空中補扣炸框！！`, 'fire');
-      this.executeStartDunk(rebounder, 'titan_board');
+      this.executeStartDunk(rebounder, 'titan_board', null, 'neutral');
     } else {
       this.addCommentary(`💪 ${rebounder.data.name} 搶下關鍵進攻籃板！`, 'hype');
     }
@@ -1455,7 +1560,7 @@ export class MatchEngine {
 
     const line = linkText
       ? `${linkText}  +${points} 分！${tag}`
-      : `${tag}！${scorer.data.name} "${scorer.data.nickname}" +${points}分${isOnFire ? ' 🔥 ON FIRE!!' : ''} (${this.homeScore}:${this.awayScore})`;
+      : `${tag}！${scorer.data.name}「${scorer.data.nickname}」+${points}分${isOnFire ? ' 🔥 ON FIRE!!' : ''} (${this.homeScore}:${this.awayScore})`;
     this.addCommentary(line, linkText ? 'hype' : isOnFire ? 'fire' : 'score');
     this.highlights.push({ text: line, team: scorer.team });
   }
@@ -1514,10 +1619,8 @@ export class MatchEngine {
 
   private addHype(team: TeamSide, amount: number): void {
     if (this.inZone(team)) return;
-    const tactic = team === 'home' ? this.homeTactic : this.awayTactic;
-    const gain = amount * TACTIC_META[tactic].hypeGainMult;
-    if (team === 'home') this.homeHype = Math.min(100, this.homeHype + gain);
-    else this.awayHype = Math.min(100, this.awayHype + gain);
+    if (team === 'home') this.homeHype = Math.min(100, this.homeHype + amount);
+    else this.awayHype = Math.min(100, this.awayHype + amount);
   }
 
   private formatClock(): string {
@@ -1553,7 +1656,12 @@ export class MatchEngine {
     return this.participants
       .filter((p) => p.team === 'home')
       .map(({ data, points, assists, rebounds, blocks, steals }) => ({
-        id: data.id, points, assists, rebounds, blocks, steals,
+        id: data.id,
+        points,
+        assists,
+        rebounds,
+        blocks,
+        steals,
       }));
   }
 
@@ -1565,7 +1673,7 @@ export class MatchEngine {
       awayScore: this.awayScore,
       wentOvertime: this.isOvertime,
       mvpPlayerId: mvp.data.id,
-      mvpName: `${mvp.data.name} "${mvp.data.nickname}"`,
+      mvpName: `${mvp.data.name}「${mvp.data.nickname}」`,
       stats: { ...this.stats },
       box: this.homeBox(),
       combos: this.combos.map((pair) => ({ ...pair })),
@@ -1592,8 +1700,6 @@ export class MatchEngine {
       awayScore: this.awayScore,
       homeHype: Math.round(this.homeHype),
       overdriveTimer: Number(this.overdriveTimer.toFixed(1)),
-      homeTactic: this.homeTactic,
-      awayTactic: this.awayTactic,
       speedMultiplier: this.speedMultiplier,
       awayHype: Math.round(this.awayHype),
       awayOverdriveTimer: Number(this.awayOverdriveTimer.toFixed(1)),
@@ -1609,6 +1715,16 @@ export class MatchEngine {
           points: p.points,
           streak: p.streak,
           subBuff: p.subBuffTimer > 0,
+          skills: [...p.equippedSkills],
+        })),
+      awayStarters: this.players
+        .filter((p) => p.team === 'away')
+        .sort((a, b) => a.slotIndex - b.slotIndex)
+        .map((p) => ({
+          id: p.data.id,
+          name: p.data.name,
+          role: p.data.role,
+          skills: [...p.equippedSkills],
         })),
       homeBench: [...this.homeBench],
       subsUsed: this.subsUsed,
@@ -1618,7 +1734,7 @@ export class MatchEngine {
       combos: this.combos.map((pair) => ({ ...pair })),
       courtName: this.config.courtName,
       weatherLabel: this.config.weatherLabel,
-      mvpName: `${mvp.data.name} "${mvp.data.nickname}"`,
+      mvpName: `${mvp.data.name}「${mvp.data.nickname}」`,
       winner: this.getWinner(),
     };
   }

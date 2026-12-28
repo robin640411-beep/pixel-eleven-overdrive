@@ -7,24 +7,19 @@ import {
   RIM_Z,
   SIM_DT,
 } from '../constants';
-import {
-  CROSSOVER_CATALOG,
-  evaluateCrossoverChoreography,
-} from '../crossoverCatalog';
+import { CROSSOVER_CATALOG, evaluateCrossoverChoreography } from '../crossoverCatalog';
 import { DUNK_CATALOG, evaluateDunkChoreography } from '../dunkCatalog';
-import {
-  evaluatePasserPose,
-  evaluatePassFlight,
-  PASS_CATALOG,
-} from '../passCatalog';
-import {
-  evaluateThreeFlight,
-  evaluateThreeShooterPose,
-  THREE_CATALOG,
-} from '../threeCatalog';
+import { evaluatePasserPose, evaluatePassFlight, PASS_CATALOG } from '../passCatalog';
+import { evaluateThreeFlight, evaluateThreeShooterPose, THREE_CATALOG } from '../threeCatalog';
 import { MatchEngine, type MatchConfig } from '../matchEngine';
 import { createHoopSpring, launchBallisticArc, stepBasketballPhysics } from '../physics';
-import { CUP_OPPONENTS, STARTER_CLUBS } from '../../game/data/roster';
+import {
+  ALL_SKILL_IDS,
+  doesStyleBeat,
+  evaluateMatchupAdvantage,
+  SKILL_META,
+} from '../../game/data/formations';
+import { CUP_OPPONENTS, DRAFT_POOL, STARTER_CLUBS } from '../../game/data/roster';
 import type { BallState } from '../../game/types';
 
 function makeTestConfig(clubIdx = 0, roundIdx = 0): MatchConfig {
@@ -35,8 +30,6 @@ function makeTestConfig(clubIdx = 0, roundIdx = 0): MatchConfig {
     awayName: away.name,
     homeKit: home.kit,
     awayKit: away.kit,
-    homeTactic: home.tactic,
-    awayTactic: away.tactic,
     homeStarters: home.starters,
     homeBench: home.bench,
     awayStarters: away.starters,
@@ -47,17 +40,42 @@ function makeTestConfig(clubIdx = 0, roundIdx = 0): MatchConfig {
   };
 }
 
+describe('16-Skill 4-Way Counter Matrix', () => {
+  it('enforces the circular 4-way counter cycle: dunk > shoot > defense > trick > dunk', () => {
+    expect(ALL_SKILL_IDS).toHaveLength(16);
+    expect(doesStyleBeat('dunk', 'shoot')).toBe(true);
+    expect(doesStyleBeat('shoot', 'defense')).toBe(true);
+    expect(doesStyleBeat('defense', 'trick')).toBe(true);
+    expect(doesStyleBeat('trick', 'dunk')).toBe(true);
+
+    expect(doesStyleBeat('shoot', 'dunk')).toBe(false);
+    expect(doesStyleBeat('defense', 'shoot')).toBe(false);
+    expect(doesStyleBeat('trick', 'defense')).toBe(false);
+    expect(doesStyleBeat('dunk', 'trick')).toBe(false);
+
+    // 4 skills per style
+    for (const style of ['dunk', 'shoot', 'defense', 'trick'] as const) {
+      const count = ALL_SKILL_IDS.filter((id) => SKILL_META[id].style === style).length;
+      expect(count).toBe(4);
+    }
+
+    // Matchup evaluator detects counter vs countered cleanly
+    const dunker = { skill: 'meteor_dunk' as const, skills: ['meteor_dunk' as const] };
+    const shooter = { skill: 'stepback_three' as const, skills: ['stepback_three' as const] };
+    expect(evaluateMatchupAdvantage(dunker, shooter).score).toBe(1);
+    expect(evaluateMatchupAdvantage(shooter, dunker).score).toBe(-1);
+  });
+});
+
 describe('NBA Jam Full-Court Dual-Hoop 3D Physics & Springs', () => {
   it('accurately detects inside vs behind both left & right 3-point arcs', () => {
-    // Home attacks RIGHT hoop
     expect(isBehindThreePointArc(RIGHT_HOOP_X - 80, HOOP_Y, 'home')).toBe(false);
     expect(isBehindThreePointArc(RIGHT_HOOP_X - 230, HOOP_Y, 'home')).toBe(true);
-    expect(isBehindThreePointArc(RIGHT_HOOP_X + 10, 32, 'home')).toBe(true); // right corner 3
+    expect(isBehindThreePointArc(RIGHT_HOOP_X + 10, 32, 'home')).toBe(true);
 
-    // Away attacks LEFT hoop
     expect(isBehindThreePointArc(LEFT_HOOP_X + 80, HOOP_Y, 'away')).toBe(false);
     expect(isBehindThreePointArc(LEFT_HOOP_X + 230, HOOP_Y, 'away')).toBe(true);
-    expect(isBehindThreePointArc(LEFT_HOOP_X - 10, 348, 'away')).toBe(true); // left corner 3
+    expect(isBehindThreePointArc(LEFT_HOOP_X - 10, 348, 'away')).toBe(true);
   });
 
   it('arcs a ballistic 3-pointer cleanly through the right rim and triggers net swish', () => {
@@ -86,16 +104,7 @@ describe('NBA Jam Full-Court Dual-Hoop 3D Physics & Springs', () => {
       trail: [],
     };
 
-    launchBallisticArc(
-      ball,
-      RIGHT_HOOP_X - 240,
-      HOOP_Y + 35,
-      36,
-      RIGHT_HOOP_X,
-      HOOP_Y,
-      RIM_Z,
-      0.85,
-    );
+    launchBallisticArc(ball, RIGHT_HOOP_X - 240, HOOP_Y + 35, 36, RIGHT_HOOP_X, HOOP_Y, RIM_Z, 0.85);
 
     let made = false;
     let scoredSide: 'left' | 'right' | null = null;
@@ -117,10 +126,11 @@ describe('NBA Jam Full-Court Dual-Hoop 3D Physics & Springs', () => {
 });
 
 describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () => {
-  it('simulates all 4 streetball courts cleanly without NaN, generating fast breaks, dunks, threes, blocks, and clutch plays', () => {
+  it('simulates all 4 streetball courts cleanly without NaN, firing live skill counters, dunks, threes, and clutch plays', () => {
     const summary: string[] = [];
     let totalPoints = 0;
     let totalDunks = 0;
+    let totalCounters = 0;
     let totalClutch = 0;
 
     for (let r = 0; r < CUP_OPPONENTS.length; r++) {
@@ -139,20 +149,23 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
       for (const p of engine.players) {
         expect(Number.isNaN(p.x)).toBe(false);
         expect(Number.isNaN(p.y)).toBe(false);
+        expect(p.equippedSkills.length).toBeGreaterThanOrEqual(1);
       }
 
       const res = engine.getMatchResult();
       totalPoints += res.homeScore + res.awayScore;
       totalDunks += res.stats.homeDunks + res.stats.awayDunks;
+      totalCounters += res.stats.homeCounters + res.stats.awayCounters;
       totalClutch += res.stats.clutchSuccesses;
       summary.push(
-        `R${r + 1} (${CUP_OPPONENTS[r].court}): ${res.homeScore}-${res.awayScore}${res.wentOvertime ? ' (OT)' : ''} | FG ${res.stats.homeFgMade}/${res.stats.homeFgAtt} vs ${res.stats.awayFgMade}/${res.stats.awayFgAtt} | 3PT ${res.stats.home3Made}/${res.stats.away3Made} | Dunks ${res.stats.homeDunks}/${res.stats.awayDunks} | Blk ${res.stats.homeBlocks}/${res.stats.awayBlocks} | Clutch ${res.stats.clutchSuccesses}`,
+        `R${r + 1} (${CUP_OPPONENTS[r].court}): ${res.homeScore}-${res.awayScore}${res.wentOvertime ? ' (OT)' : ''} | Counters ${res.stats.homeCounters}/${res.stats.awayCounters} | 3PT ${res.stats.home3Made}/${res.stats.away3Made} | Dunks ${res.stats.homeDunks}/${res.stats.awayDunks} | Blk ${res.stats.homeBlocks}/${res.stats.awayBlocks}`,
       );
     }
 
-    console.log('\n[3v3 Full-Court NBA Jam Telemetry]\n' + summary.join('\n'));
+    console.log('\n[3v3 Skill-Counter NBA Jam Telemetry]\n' + summary.join('\n'));
     expect(totalPoints).toBeGreaterThan(80);
     expect(totalDunks).toBeGreaterThanOrEqual(2);
+    expect(totalCounters).toBeGreaterThanOrEqual(2);
     expect(totalClutch).toBeGreaterThanOrEqual(4);
   });
 
@@ -177,7 +190,7 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
     expect(engine.players[0].data.id).toBe(inId);
     expect(engine.players[0].subBuffTimer).toBe(20);
     expect(engine.getMatchResult().box).toHaveLength(4);
-    expect(engine.getMatchResult().box?.find(p => p.id === outId)?.points).toBe(10);
+    expect(engine.getMatchResult().box?.find((p) => p.id === outId)?.points).toBe(10);
     expect(engine.getMvp().data.id).toBe(outId);
     expect(engine.players.every((p) => !p.chemistryPartners.includes(outId))).toBe(true);
     engine.phase = 'score_celebration';
@@ -193,8 +206,9 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
     engine.update(SIM_DT);
     expect(engine.overdriveTimer).toBe(16);
     expect(engine.awayOverdriveTimer).toBe(12);
-    expect(engine.drainEvents().filter(e => e.type === 'overdrive')).toEqual([
-      { type: 'overdrive', team: 'home' }, { type: 'overdrive', team: 'away' },
+    expect(engine.drainEvents().filter((e) => e.type === 'overdrive')).toEqual([
+      { type: 'overdrive', team: 'home' },
+      { type: 'overdrive', team: 'away' },
     ]);
     expect(engine.homeHype).toBe(0);
     expect(engine.awayHype).toBe(0);
@@ -274,33 +288,34 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
     expect([2, 3]).toContain(engine.homeScore + engine.awayScore);
   });
 
-  it('preserves player totals, untiered assists and pregame tactics throughout automatic games', () => {
+  it('preserves player totals, assists, and multi-skill HUD exports throughout automatic games', () => {
     const config = makeTestConfig();
     const engine = new MatchEngine({ ...config, awayStarters: config.homeStarters });
-    expect(new Set(engine.players.map(p => p.data.id)).size).toBe(6);
+    expect(new Set(engine.players.map((p) => p.data.id)).size).toBe(6);
     for (let t = 0; t < 25000 && !engine.getWinner(); t++) engine.update(SIM_DT);
     expect(engine.getWinner()).toBeTruthy();
     const { box, combos, homeScore, stats } = engine.getMatchResult();
     expect(box).toHaveLength(3);
-    expect(box!.reduce((n,p) => n + p.points, 0)).toBe(homeScore);
-    expect(box!.reduce((n,p) => n + p.assists, 0)).toBe(combos!.reduce((n,p) => n + p.count, 0));
-    expect(box!.reduce((n,p) => n + p.blocks, 0)).toBe(stats.homeBlocks);
-    expect(box!.reduce((n,p) => n + p.steals, 0)).toBe(stats.homeSteals);
-    expect(engine.homeTactic).toBe(config.homeTactic);
-    expect(engine.awayTactic).toBe(config.awayTactic);
+    expect(box!.reduce((n, p) => n + p.points, 0)).toBe(homeScore);
+    expect(box!.reduce((n, p) => n + p.assists, 0)).toBe(combos!.reduce((n, p) => n + p.count, 0));
+    expect(box!.reduce((n, p) => n + p.blocks, 0)).toBe(stats.homeBlocks);
+    expect(box!.reduce((n, p) => n + p.steals, 0)).toBe(stats.homeSteals);
     expect(engine.subsUsed).toBe(0);
 
-    // Explicit coach tactical timeout switches home tactic cleanly!
-    engine.setTactic('splash_three');
-    expect(engine.homeTactic).toBe('splash_three');
+    const hud = engine.getHudState();
+    expect(hud.homeStarters).toHaveLength(3);
+    expect(hud.awayStarters).toHaveLength(3);
+    expect(hud.homeStarters.every((p) => p.skills.length >= 1)).toBe(true);
   });
 
-  it('includes co-ed female & male stars with English names + nicknames across clubs', () => {
-    const allStarters = STARTER_CLUBS.flatMap((c) => [...c.starters, ...c.bench]);
-    const femaleCount = allStarters.filter((p) => p.appearance.gender === 'female').length;
-    expect(femaleCount).toBeGreaterThanOrEqual(5);
-    for (const p of allStarters) {
-      expect(p.name).toMatch(/^[A-Z]+$/);
+  it('localizes all co-ed starter & draft stars with Chinese transliterated names and nicknames', () => {
+    const allRoster = [...STARTER_CLUBS.flatMap((c) => c.starters), ...DRAFT_POOL];
+    const femaleCount = allRoster.filter((p) => p.appearance.gender === 'female').length;
+    expect(femaleCount).toBeGreaterThanOrEqual(8);
+    for (const p of allRoster) {
+      expect(p.name).not.toMatch(/[A-Za-z]/);
+      expect(p.nickname).not.toMatch(/[A-Za-z]/);
+      expect(p.name.length).toBeGreaterThanOrEqual(2);
       expect(p.nickname.length).toBeGreaterThanOrEqual(2);
     }
   });
@@ -366,7 +381,6 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
     }
     expect(sigs.size).toBe(30);
 
-    // Verify Wormhole Portal 3-pointer hides the ball mid-warp and opens both portals!
     const portalThree = THREE_CATALOG.find((m) => m.flightStyle === 'wormhole_portal')!;
     const midWarp = evaluateThreeFlight(portalThree, 0.5, 720, HOOP_Y, 44, RIGHT_HOOP_X, HOOP_Y, RIM_Z);
     expect(midWarp.ballVisible).toBe(false);
@@ -391,7 +405,6 @@ describe('NBA Jam Full-Court 3v3 MatchEngine Headless Stress & Telemetry', () =>
     }
     expect(sigs.size).toBe(20);
 
-    // Verify Spin Bounce hits hardwood at u=0.54 and Quantum Warp opens portals!
     const bouncePass = PASS_CATALOG.find((m) => m.flightStyle === 'floor_bounce_spin')!;
     const midBounce = evaluatePassFlight(bouncePass, 0.54, 400, HOOP_Y, 32, 720, HOOP_Y, 32);
     expect(midBounce.z).toBeLessThan(1);

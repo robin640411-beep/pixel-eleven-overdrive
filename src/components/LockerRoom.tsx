@@ -1,23 +1,24 @@
-import { Rotation } from "./Rotation";
+import { Rotation } from './Rotation';
 import React, { useMemo, useState } from 'react';
 import {
   ARCHETYPE_LABEL,
   computeChemistryLinks,
+  evaluateMatchupAdvantage,
+  getEquippedSkills,
   getPlayerOverall,
   ROLE_SLOTS,
   SKILL_META,
-  TACTIC_META,
+  STYLE_META,
 } from '../game/data/formations';
 import { RELICS } from '../game/data/relics';
 import { CUP_OPPONENTS } from '../game/data/roster';
 import { getCurrentOpponent, type CupRunState } from '../game/runState';
-import type { PlayerData, TacticStyle } from '../game/types';
+import type { PlayerData } from '../game/types';
 import { PortraitCanvas } from './PortraitCanvas';
 
 interface LockerRoomProps {
-  onRotation: (plan:CupRunState["rotation"])=>void;
+  onRotation: (plan: CupRunState['rotation']) => void;
   run: CupRunState;
-  onChangeTactic: (t: TacticStyle) => void;
   onSwapSlot: (
     from: { zone: 'starter' | 'bench'; index: number },
     to: { zone: 'starter' | 'bench'; index: number },
@@ -30,7 +31,6 @@ type SlotRef = { zone: 'starter' | 'bench'; index: number };
 
 export const LockerRoom: React.FC<LockerRoomProps> = ({
   run,
-  onChangeTactic,
   onRotation,
   onSwapSlot,
   onKickoff,
@@ -67,7 +67,7 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
     { label: '防守 DEF', key: 'def', color: '#10b981' },
   ];
 
-  const inspectedSkill = SKILL_META[inspected.skill];
+  const inspectedSkills = getEquippedSkills(inspected);
   const inspectedArch = ARCHETYPE_LABEL[inspected.archetype];
 
   return (
@@ -124,27 +124,31 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
               <div>
                 <div className="ace-label">對手警戒王牌 #{oppAce.appearance.number}</div>
                 <div className="ace-name">
-                  {oppAce.name} <small>&ldquo;{oppAce.nickname}&rdquo;</small>
+                  {oppAce.name} <small>「{oppAce.nickname}」</small>
                 </div>
-                <span
-                  className="skill-pill"
-                  style={{
-                    borderColor: SKILL_META[oppAce.skill].color,
-                    color: SKILL_META[oppAce.skill].accent,
-                  }}
-                >
-                  ⚡ {SKILL_META[oppAce.skill].name}
-                </span>
+                {getEquippedSkills(oppAce).map((sid) => {
+                  const sk = SKILL_META[sid];
+                  const st = STYLE_META[sk.style];
+                  return (
+                    <span
+                      key={sid}
+                      className="skill-pill"
+                      style={{ borderColor: sk.color, color: sk.accent, marginRight: 4 }}
+                    >
+                      {st.icon} {sk.name}
+                    </span>
+                  );
+                })}
               </div>
             </div>
             <p className="opp-quote">{opp.aceQuote}</p>
-            <div className="scout-tip">💡 街球情報：{opp.styleNote}</div>
+            <div className="scout-tip">💡 剋制情報：{opp.styleNote}</div>
           </section>
 
           <section className="px-panel relics-panel">
             <div className="panel-eyebrow">戰術徽章 RELICS ({run.relics.length})</div>
             {run.relics.length === 0 ? (
-              <p className="muted-note">首戰獲勝後，解鎖 3 選 1 街球傳奇球星與超強戰術徽章！</p>
+              <p className="muted-note">首戰獲勝後，解鎖 3 選 1 傳奇球星與超強徽章！</p>
             ) : (
               <div className="relic-list">
                 {run.relics.map((rid) => {
@@ -164,11 +168,11 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
           </section>
         </aside>
 
-        {/* Center: Visual Half-Court 3v3 Triangle Board */}
+        {/* Center: Visual Half-Court 3v3 Triangle Board + Skill Counter Radar */}
         <section className="px-panel pitch-board-panel">
           <div className="pitch-board-toolbar">
             <div className="toolbar-group">
-              <span className="toolbar-label">🏀 3v3 鐵三角先發排陣</span>
+              <span className="toolbar-label">🏀 3v3 先發對位調陣</span>
             </div>
             <div className="chem-counter">
               ✨ 黃金默契：<strong>{goldenCount} / 3</strong> 條
@@ -182,17 +186,15 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
                 ? run.starters[selected.index]
                 : run.bench[selected.index]
               )?.name}
-              】— 再點任一先發或板凳即可互換
+              】— 再點任一先發或板凳即可互換對位
             </div>
           )}
 
           <div className="halfcourt-board">
-            {/* Half-court hardwood key, hoop & 3pt arc */}
             <div className="hc-paint" />
             <div className="hc-hoop" />
             <div className="hc-arc" />
 
-            {/* SVG Triangle Chemistry Links */}
             <svg className="tp-chem-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
               {chemistryLinks.map((link, i) => {
                 const a = ROLE_SLOTS[link.fromIndex];
@@ -213,12 +215,14 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
               })}
             </svg>
 
-            {/* 3 Giant Starter Nodes */}
             {ROLE_SLOTS.map((slot) => {
               const p = run.starters[slot.index];
               if (!p) return null;
+              const oppP = opp.starters[slot.index];
+              const adv = oppP ? evaluateMatchupAdvantage(p, oppP).score : 0;
               const isSelected = selected?.zone === 'starter' && selected.index === slot.index;
               const isInspected = inspected.id === p.id;
+              const st = STYLE_META[SKILL_META[p.skill].style];
               return (
                 <button
                   key={slot.index}
@@ -226,40 +230,68 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
                   style={{ left: `${slot.boardX}%`, top: `${slot.boardY}%` }}
                   onClick={() => handleSlotClick({ zone: 'starter', index: slot.index }, p)}
                 >
-                  <div className="node-ovr">{getPlayerOverall(p)}</div>
+                  <div className="node-ovr">
+                    {getPlayerOverall(p)} {adv > 0 ? '🟢' : adv < 0 ? '🔴' : ''}
+                  </div>
                   <PortraitCanvas player={p} kit={run.kit} size={52} />
                   <div className="node-name">{p.name}</div>
-                  <div className="node-role">{slot.role}・{SKILL_META[p.skill].name.slice(0, 4)}</div>
+                  <div className="node-role">
+                    {st.icon}
+                    {st.short}・{SKILL_META[p.skill].name.slice(0, 4)}
+                  </div>
                 </button>
               );
             })}
           </div>
 
-          {/* Starting 3v3 Tactic */}
-          <div className="tactic-row">
-            <span className="toolbar-label">開局進攻戰術</span>
-            {(Object.keys(TACTIC_META) as TacticStyle[]).map((tid) => {
-              const t = TACTIC_META[tid];
-              return (
-                <button
-                  key={tid}
-                  className={`tactic-pill ${run.tactic === tid ? 'active' : ''}`}
-                  style={{ '--tac-color': t.color } as React.CSSProperties}
-                  onClick={() => onChangeTactic(tid)}
-                >
-                  <strong>{t.name}</strong>
-                  <small>{t.enName}</small>
-                </button>
-              );
-            })}
+          {/* 4-Way Skill Counter Matchup Bar (Replaces Tactics!) */}
+          <div className="tactic-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, fontSize: 12 }}>
+              <strong style={{ color: '#facc15' }}>⚡ 四向特技互剋</strong>
+              <span style={{ color: '#cbd5e1' }}>🔥暴扣 ➔ 🎯遠射 ➔ 🛡️封鎖 ➔ ⚡技巧 ➔ 🔥暴扣</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+              {ROLE_SLOTS.map((slot) => {
+                const mp = run.starters[slot.index];
+                const op = opp.starters[slot.index];
+                if (!mp || !op) return null;
+                const adv = evaluateMatchupAdvantage(mp, op);
+                const mStyle = STYLE_META[SKILL_META[mp.skill].style];
+                const oStyle = STYLE_META[SKILL_META[op.skill].style];
+                return (
+                  <div
+                    key={slot.index}
+                    style={{
+                      background: adv.score > 0 ? '#11302c' : adv.score < 0 ? '#381924' : '#161d36',
+                      border: `1px solid ${adv.score > 0 ? '#10b981' : adv.score < 0 ? '#f43f5e' : '#3a4265'}`,
+                      padding: '6px 8px',
+                      fontSize: 11.5,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                      <span>{slot.index + 1} 號位</span>
+                      <strong style={{ color: adv.score > 0 ? '#6ee7b7' : adv.score < 0 ? '#fda4af' : '#cbd5e1' }}>
+                        {adv.score > 0 ? '🟢 剋制' : adv.score < 0 ? '🔴 被剋' : '⚖️ 均勢'}
+                      </strong>
+                    </div>
+                    <div style={{ color: '#e2e8f0' }}>
+                      {mStyle.icon}
+                      {mp.name} vs {oStyle.icon}
+                      {op.name}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* 2 Bench Super-Subs */}
           <div className="bench-strip">
-            <div className="bench-label">第六人板凳席（點擊兩名球員可互換先發）</div>
+            <div className="bench-label">第六人板凳席（點擊兩名球員可互換先發對位）</div>
             <div className="bench-cards bball-bench-2">
               {run.bench.map((bp, idx) => {
                 const isSelected = selected?.zone === 'bench' && selected.index === idx;
+                const st = STYLE_META[SKILL_META[bp.skill].style];
                 return (
                   <button
                     key={bp.id}
@@ -270,7 +302,8 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
                     <div className="bench-card-info">
                       <strong>{bp.name}</strong>
                       <span>
-                        {bp.role}・OVR {getPlayerOverall(bp)}・{SKILL_META[bp.skill].name}
+                        {st.icon}
+                        {st.short}・OVR {getPlayerOverall(bp)}・{SKILL_META[bp.skill].name}
                       </span>
                     </div>
                   </button>
@@ -278,7 +311,7 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
               })}
             </div>
           </div>
-          <Rotation starters={run.starters} bench={run.bench} kit={run.kit} plan={run.rotation} onChange={onRotation}/>
+          <Rotation starters={run.starters} bench={run.bench} kit={run.kit} plan={run.rotation} onChange={onRotation} />
         </section>
 
         {/* Right: 5-Stat Player Inspector */}
@@ -291,7 +324,7 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
                 {inspected.role}・{inspectedArch.name}
               </span>
               <h3 className="inspector-name">
-                {inspected.name} &ldquo;{inspected.nickname}&rdquo;
+                {inspected.name}「{inspected.nickname}」
               </h3>
               <div className="inspector-nick">
                 #{inspected.appearance.number}・{inspected.appearance.gender === 'female' ? '♀ 女將' : '♂ 男將'}
@@ -307,24 +340,28 @@ export const LockerRoom: React.FC<LockerRoomProps> = ({
               <div key={row.key} className="stat-row">
                 <span>{row.label}</span>
                 <div className="stat-track">
-                  <div
-                    className="stat-fill"
-                    style={{ width: `${inspected.stats[row.key]}%`, background: row.color }}
-                  />
+                  <div className="stat-fill" style={{ width: `${inspected.stats[row.key]}%`, background: row.color }} />
                 </div>
                 <strong>{inspected.stats[row.key]}</strong>
               </div>
             ))}
           </div>
 
-          <div className="inspector-skill-box" style={{ borderColor: inspectedSkill.color }}>
-            <div className="skill-en" style={{ color: inspectedSkill.color }}>
-              SIGNATURE MOVE // {inspectedSkill.enName}
-            </div>
-            <div className="skill-title">⚡ {inspectedSkill.name}</div>
-            <p>{inspectedSkill.shortDesc}</p>
-            <small>觸發條件：{inspectedSkill.triggerHint}</small>
-          </div>
+          {inspectedSkills.map((sid) => {
+            const sk = SKILL_META[sid];
+            const st = STYLE_META[sk.style];
+            return (
+              <div key={sid} className="inspector-skill-box" style={{ borderColor: sk.color, marginBottom: 8 }}>
+                <div className="skill-en" style={{ color: sk.color }}>
+                  {st.icon} {st.name} // 剋制 {STYLE_META[st.beats].icon}
+                  {STYLE_META[st.beats].name}
+                </div>
+                <div className="skill-title">⚡ {sk.name}</div>
+                <p>{sk.shortDesc}</p>
+                <small>觸發條件：{sk.triggerHint}</small>
+              </div>
+            );
+          })}
         </aside>
       </div>
     </div>

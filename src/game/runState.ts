@@ -6,7 +6,6 @@ import type {
   OpponentClub,
   PlayerData,
   RelicId,
-  TacticStyle,
   TeamKit,
 } from './types';
 
@@ -29,13 +28,12 @@ export interface RunHistoryEntry {
 }
 
 export interface CupRunState {
-  rotation?: {inId:string; outId:string};
+  rotation?: { inId: string; outId: string };
   screen: ScreenMode;
   clubId: string;
   clubName: string;
   clubEnName: string;
   kit: TeamKit;
-  tactic: TacticStyle;
   starters: PlayerData[]; // 3 players [PG, WING, BIG]
   bench: PlayerData[]; // 2 players
   relics: RelicId[];
@@ -50,6 +48,8 @@ function clonePlayer(p: PlayerData): PlayerData {
   return {
     ...p,
     stats: { ...p.stats },
+    skills: p.skills ? [...p.skills] : undefined,
+    learnableSkills: p.learnableSkills ? [...p.learnableSkills] : undefined,
     appearance: { ...p.appearance },
   };
 }
@@ -61,7 +61,6 @@ export function createNewCupRun(clubPreset: ClubPreset): CupRunState {
     clubName: clubPreset.name,
     clubEnName: clubPreset.enName,
     kit: { ...clubPreset.kit },
-    tactic: clubPreset.tactic,
     starters: clubPreset.starters.map(clonePlayer),
     bench: clubPreset.bench.map(clonePlayer),
     relics: [],
